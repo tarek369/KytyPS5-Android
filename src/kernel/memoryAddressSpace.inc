@@ -850,14 +850,12 @@ public:
 		return ProtectMappedUnlocked(vaddr, size, mode);
 	}
 
-	// Called for GPU memory tracking from guest write faults on any thread. Callers own the
-	// pages they change, so concurrent calls only need the mapping list to stay unchanged.
+	// Tracker protections only read m_mapped; the page tracker orders them per page.
 	bool ProtectTransient(uint64_t vaddr, uint64_t size, VirtualMemory::Mode mode) {
 		vaddr = HostAddress(vaddr, size);
 		if (size == 0 || UINT64_MAX - vaddr < size) {
 			return false;
 		}
-
 		std::shared_lock lock(m_mutex);
 		return ProtectMappedUnlocked(vaddr, size, mode);
 	}
