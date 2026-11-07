@@ -1268,6 +1268,21 @@ bool RenderExecutor::PrepareDrawRenderState(CommandBuffer& buffer, const DrawCal
 		Common::PerfStats::CountSkippedDraw();
 		return false;
 	}
+	// An empty screen scissor rasterizes nothing in any viewport, so only vertex-stage buffer
+	// writes would remain (PPSA02110 ends mip reductions with a 0x0 pass past the last level).
+	// An emulated mesh stage counts like any vertex stage: its ring is internal to the draw.
+	{
+		const auto& vp = buffer.GetRegisters().GetScreenViewport();
+		if (vp.screen_scissor_right <= vp.screen_scissor_left ||
+		    vp.screen_scissor_bottom <= vp.screen_scissor_top) {
+			const auto vertex_stages =
+			    std::span {state.vertex_info.data(), state.programs.VertexStageCount()};
+			if (std::ranges::none_of(vertex_stages, HasShaderBufferWrites,
+			                         &ShaderVertexInputInfo::stage)) {
+				return false;
+			}
+		}
+	}
 	uint32_t mrt_mask = 0;
 	if (state.ps_active) {
 		for (const auto& output: state.ps_input_info.stage.program->info.outputs) {
