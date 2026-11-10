@@ -78,10 +78,11 @@ RangeSet MemoryTracker::TakeBdaSync() {
 	return std::exchange(m_bda_sync, RangeSet {});
 }
 
+// Queries take no lock: dirty words are read atomically, and a query runs on the GPU thread, which
+// alone writes GPU-dirty bits while other threads only set CPU-dirty ones, so it sees one instant.
 bool MemoryTracker::IsRegionCpuModified(uint64_t vaddr, uint64_t size) {
 	CheckNotInUploadCallback();
 	return Iterate<true>(vaddr, size, [](RegionManager* manager, uint64_t offset, uint64_t bytes) {
-		std::scoped_lock lock(manager->lock);
 		return manager->IsModified<DirtySource::Cpu>(offset, bytes);
 	});
 }
@@ -89,7 +90,6 @@ bool MemoryTracker::IsRegionCpuModified(uint64_t vaddr, uint64_t size) {
 bool MemoryTracker::IsRegionGpuModified(uint64_t vaddr, uint64_t size) {
 	CheckNotInUploadCallback();
 	return Iterate<false>(vaddr, size, [](RegionManager* manager, uint64_t offset, uint64_t bytes) {
-		std::scoped_lock lock(manager->lock);
 		return manager->IsModified<DirtySource::Gpu>(offset, bytes);
 	});
 }
