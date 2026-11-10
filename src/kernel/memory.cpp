@@ -202,6 +202,9 @@ static callback_func_t g_test_backing_read                         = nullptr;
 
 #include "memoryAddressSpace.inc"
 
+// True when every page of the range is backed by direct memory. Takes no lock.
+static bool IsGuestBacked(uint64_t vaddr, uint64_t size);
+
 enum class VirtualRangeType {
 	Reserved,
 	PoolReserved,
@@ -469,6 +472,13 @@ public:
 			    virtual_addr + size <= span.end) {
 				return size;
 			}
+		}
+
+		// Backed pages lie in committed ranges, so a fully backed buffer needs no range walk. Up to
+		// 16 MiB (1024 pages) the page walk costs about as much as the locked range walk. This sits
+		// behind the span cache, which a hit answers without touching the page table.
+		if (size <= (uint64_t {1} << 24u) && IsGuestBacked(virtual_addr, size)) {
+			return size;
 		}
 
 		Common::LockGuard lock(m_mutex);
@@ -867,6 +877,11 @@ static std::unique_ptr<FlexibleMemory>    g_flexible_memory;
 static std::unique_ptr<PooledMemory>      g_pooled_memory;
 static std::unique_ptr<VirtualRanges>     g_virtual_ranges;
 static std::unique_ptr<GuestAddressSpace> g_guest_address_space;
+
+// True when every page of the range is backed by direct memory. Takes no lock.
+static bool IsGuestBacked(uint64_t vaddr, uint64_t size) {
+	return g_guest_address_space != nullptr && g_guest_address_space->IsBacked(vaddr, size);
+}
 static callback_func_t                    g_alloc_callback        = nullptr;
 static callback_func_t                    g_free_callback         = nullptr;
 static std::atomic<uint64_t>              g_memory_pool_committed = 0;
