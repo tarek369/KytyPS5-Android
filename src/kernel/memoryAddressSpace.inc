@@ -133,7 +133,11 @@ public:
 #endif
 	}
 
+	// Guest views outlive the alias and the handle; the address-space owner releases them.
 	~GuestBackingStore() {
+		for (auto& bucket: m_pages) {
+			delete[] bucket.load(std::memory_order_relaxed);
+		}
 #if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 		for (const auto& [_, entry]: m_maps) {
 			UnmapViewPreservePlaceholder(reinterpret_cast<void*>(entry.vaddr), entry.size);
@@ -214,84 +218,44 @@ public:
 		return PunchHole(backing_offset, size);
 	}
 
+	// Callers hold the address-space lock, so no view changes under the write. Unbacked gaps are
+	// skipped, mirroring sparse reads that zero-fill them.
 	bool TryWriteBacking(uint64_t vaddr, const void* data, uint64_t size) {
 		if (!IsAvailable() || data == nullptr || size == 0 || UINT64_MAX - vaddr < size) {
 			return false;
 		}
 
-		// Skip unbacked gaps, mirroring sparse reads that zero-fill them.
-		std::lock_guard lock(m_mutex);
-		const auto*     source = static_cast<const uint8_t*>(data);
-		ForEachSparseRange(
-		    m_maps, vaddr, size,
-		    [&](const auto& entry, uint64_t start, uint64_t bytes) {
-			    std::memcpy(m_backing_base + (entry.backing_offset + start - entry.vaddr),
-			                source + (start - vaddr), bytes);
+		const auto* source = static_cast<const uint8_t*>(data);
+		ForEachRun(
+		    vaddr, size,
+		    [&](uint64_t offset, uint64_t start, uint64_t bytes) {
+			    std::memcpy(m_backing_base + offset, source + (start - vaddr), bytes);
 		    },
 		    [](uint64_t, uint64_t) {});
 		return true;
 	}
 
-	bool TryReadBacking(uint64_t vaddr, void* data, uint64_t size) {
-		if (!IsAvailable() || data == nullptr || size == 0 || UINT64_MAX - vaddr < size) {
+	// Needs no lock: page entries are atomic, buckets live as long as the store, and the alias
+	// stays mapped. A read racing an unmap copies the backing's current bytes, or zeros for a page
+	// unmapped between the check and the copy.
+	bool TryReadBacking(uint64_t vaddr, void* data, uint64_t size) const {
+		if (!IsAvailable() || data == nullptr || size == 0 || UINT64_MAX - vaddr < size ||
+		    !IsBacked(vaddr, size)) {
 			return false;
 		}
-
-		std::shared_lock lock(m_mutex);
-#if defined(KYTY_VIRTUAL_MEMORY_ALLOCATION_TESTS)
-		if (g_test_backing_read != nullptr) {
-			g_test_backing_read(vaddr, size);
-		}
-#endif
-		const auto end   = vaddr + size;
-		auto       first = m_maps.upper_bound(vaddr);
-		if (first == m_maps.begin()) {
-			return false;
-		}
-		--first;
-		auto current = vaddr;
-		for (auto mapping = first; current < end; ++mapping) {
-			if (mapping == m_maps.end() || current < mapping->second.vaddr ||
-			    current >= mapping->second.vaddr + mapping->second.size) {
-				return false;
-			}
-			const auto& entry = mapping->second;
-			const auto  bytes = std::min(end, entry.vaddr + entry.size) - current;
-			if (!RangeOk(entry.backing_offset + current - entry.vaddr, bytes)) {
-				return false;
-			}
-			current += bytes;
-		}
-
-		auto* destination = static_cast<uint8_t*>(data);
-		current = vaddr;
-		for (auto mapping = first; current < end; ++mapping) {
-			const auto& entry  = mapping->second;
-			const auto  bytes  = std::min(end, entry.vaddr + entry.size) - current;
-			const auto  offset = entry.backing_offset + current - entry.vaddr;
-			std::memcpy(destination + (current - vaddr), m_backing_base + offset, bytes);
-			current += bytes;
-		}
+		ReadRuns(vaddr, data, size, [](uint64_t, uint8_t* destination, uint64_t bytes) {
+			std::memset(destination, 0, bytes);
+		});
 		return true;
 	}
 
+	// Callers hold the address-space lock (shared or exclusive), so the page table does not change.
 	template <typename Gap>
-	bool TryReadSparseBacking(uint64_t vaddr, void* data, uint64_t size, Gap&& gap) {
+	bool TryReadSparseBacking(uint64_t vaddr, void* data, uint64_t size, Gap&& gap) const {
 		if (!IsAvailable() || data == nullptr || size == 0 || UINT64_MAX - vaddr < size) {
 			return false;
 		}
-
-		std::shared_lock lock(m_mutex);
-#if defined(KYTY_VIRTUAL_MEMORY_ALLOCATION_TESTS)
-		if (g_test_backing_read != nullptr) {
-			g_test_backing_read(vaddr, size);
-		}
-#endif
-		CopySparseRange(m_maps, vaddr, data, size,
-		                [this](const auto& entry, uint64_t start) {
-			                return m_backing_base + (entry.backing_offset + start - entry.vaddr);
-		                },
-		                gap);
+		ReadRuns(vaddr, data, size, gap);
 		return true;
 	}
 
@@ -317,6 +281,7 @@ public:
 			std::lock_guard lock(m_mutex);
 			EXIT_IF(!m_maps.emplace(vaddr, MapEntry {vaddr, size, backing_offset, mode}).second);
 		}
+		StorePages(vaddr, size, backing_offset);
 		SetFailure(failure_reason, FailureReason::None);
 		return true;
 #else
@@ -327,6 +292,7 @@ public:
 		}
 		RemoveMappingsUnlocked(vaddr, size);
 		EXIT_IF(!m_maps.emplace(vaddr, MapEntry {vaddr, size, backing_offset, mode}).second);
+		StorePages(vaddr, size, backing_offset);
 		SetFailure(failure_reason, FailureReason::None);
 		return true;
 #endif
@@ -372,6 +338,7 @@ public:
 				return false;
 			}
 			EXIT_IF(!part_placeholder_preserved);
+			ClearPages(entry.vaddr, entry.size);
 			removed.push_back(entry);
 		}
 
@@ -521,6 +488,103 @@ public:
 	}
 
 private:
+	// Guest pages are 16 KiB. The table is indexed by host address, after the address fold.
+	static constexpr uint64_t PageBits    = 14;
+	static constexpr uint64_t PageMask    = (uint64_t {1} << PageBits) - 1u;
+	static constexpr uint64_t BucketPages = uint64_t {1} << 16u;
+	static constexpr uint64_t BucketCount =
+	    ((kExtendedMemoryBase + kExtendedMemorySize) >> PageBits) / BucketPages;
+	static_assert(((kExtendedMemoryBase + kExtendedMemorySize) & ((BucketPages << PageBits) - 1u)) == 0,
+	              "the page table must cover whole buckets up to the end of extended memory");
+	static_assert(BucketCount != 0);
+
+	// Zero for an unbacked page, otherwise the backing page index plus one.
+	[[nodiscard]] uint32_t LoadPage(uint64_t page) const {
+		if (page / BucketPages >= BucketCount) {
+			return 0;
+		}
+		// The acquire pairs with the release that publishes a new bucket. Entries are plain values
+		// that need no ordering of their own: a stale zero reads as unbacked, and callers that need
+		// a stable view hold the address-space lock, which orders the writers.
+		const auto* entries = m_pages[page / BucketPages].load(std::memory_order_acquire);
+		return entries != nullptr ? entries[page % BucketPages].load(std::memory_order_relaxed) : 0;
+	}
+
+	[[nodiscard]] bool IsBacked(uint64_t vaddr, uint64_t size) const {
+		for (auto page = vaddr >> PageBits; page <= (vaddr + size - 1u) >> PageBits; ++page) {
+			if (LoadPage(page) == 0) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	// Walks the span in runs of contiguous backing, as (backing offset, start, bytes), and runs of
+	// unbacked pages, as (start, bytes).
+	template <typename Region, typename Gap>
+	void ForEachRun(uint64_t vaddr, uint64_t size, Region&& region, Gap&& gap) const {
+		const auto end = vaddr + size;
+		for (auto start = vaddr; start < end;) {
+			const auto     entry    = LoadPage(start >> PageBits);
+			const uint32_t step     = entry != 0 ? 1 : 0;
+			auto           expected = entry + step;
+			auto           stop     = (start | PageMask) + 1u;
+			while (stop < end && LoadPage(stop >> PageBits) == expected) {
+				stop += PageMask + 1u;
+				expected += step;
+			}
+			stop = std::min(stop, end);
+			if (entry != 0) {
+				region((uint64_t {entry - 1u} << PageBits) + (start & PageMask), start,
+				       stop - start);
+			} else {
+				gap(start, stop - start);
+			}
+			start = stop;
+		}
+	}
+
+	template <typename Gap>
+	void ReadRuns(uint64_t vaddr, void* data, uint64_t size, Gap&& gap) const {
+		auto* destination = static_cast<uint8_t*>(data);
+		ForEachRun(
+		    vaddr, size,
+		    [&](uint64_t offset, uint64_t start, uint64_t bytes) {
+			    std::memcpy(destination + (start - vaddr), m_backing_base + offset, bytes);
+		    },
+		    [&](uint64_t start, uint64_t bytes) {
+			    gap(start, destination + (start - vaddr), bytes);
+		    });
+	}
+
+	// Mapping and unmapping hold the address-space lock exclusively, so there is one writer.
+	void StorePages(uint64_t vaddr, uint64_t size, uint64_t backing_offset) {
+		const auto end = vaddr + size;
+		EXIT_IF(((vaddr | size | backing_offset) & PageMask) != 0 ||
+		        (end >> PageBits) > BucketCount * BucketPages || backing_offset + size > m_size);
+		auto entry = static_cast<uint32_t>(backing_offset >> PageBits) + 1u;
+		for (auto page = vaddr >> PageBits; page < end >> PageBits; ++page, ++entry) {
+			auto& bucket  = m_pages[page / BucketPages];
+			auto* entries = bucket.load(std::memory_order_relaxed);
+			if (entries == nullptr) {
+				entries = new std::atomic<uint32_t>[BucketPages] {};
+				bucket.store(entries, std::memory_order_release);
+			}
+			entries[page % BucketPages].store(entry, std::memory_order_relaxed);
+		}
+	}
+
+	void ClearPages(uint64_t vaddr, uint64_t size) {
+		for (auto page = vaddr >> PageBits; page < (vaddr + size) >> PageBits; ++page) {
+			auto* entries = page / BucketPages < BucketCount
+			                    ? m_pages[page / BucketPages].load(std::memory_order_relaxed)
+			                    : nullptr;
+			if (entries != nullptr) {
+				entries[page % BucketPages].store(0, std::memory_order_relaxed);
+			}
+		}
+	}
+
 	struct MapEntry {
 		uint64_t            vaddr          = 0;
 		uint64_t            size           = 0;
@@ -700,6 +764,8 @@ private:
 	uint64_t                     m_size         = 0;
 	std::shared_mutex            m_mutex;
 	std::map<uint64_t, MapEntry> m_maps;
+	// Lock-free view of m_maps for reads, in guest pages.
+	std::array<std::atomic<std::atomic<uint32_t>*>, BucketCount> m_pages {};
 };
 
 class GuestAddressSpace {
@@ -769,12 +835,12 @@ public:
 		return m_backing->DiscardRange(backing_offset, size);
 	}
 
+	// The owned ranges are fixed at construction, so this takes no lock.
 	[[nodiscard]] bool Owns(uint64_t vaddr, uint64_t size) {
 		vaddr = HostAddress(vaddr, size);
 		if (size == 0 || UINT64_MAX - vaddr < size) {
 			return false;
 		}
-		std::shared_lock lock(m_mutex);
 		return std::any_of(m_owned.begin(), m_owned.end(), [vaddr, size](const auto& range) {
 			return vaddr >= range.first && vaddr + size <= range.first + range.second;
 		});
@@ -802,6 +868,7 @@ public:
 		       m_backing->TryWriteBacking(vaddr, data, size);
 	}
 
+	// Takes no lock; see GuestBackingStore::TryReadBacking.
 	bool TryReadBacking(uint64_t vaddr, void* data, uint64_t size) {
 		return m_backing->TryReadBacking(HostAddress(vaddr, size), data, size);
 	}
@@ -809,10 +876,19 @@ public:
 	template <bool copy_private>
 	bool CopySparseMemory(uint64_t vaddr, void* data, uint64_t size) {
 		vaddr = HostAddress(vaddr, size);
+		// A fully backed range holds no private mapping, so it needs no lock.
+		if (m_backing->TryReadBacking(vaddr, data, size)) {
+			return true;
+		}
 		if (data == nullptr || !Owns(vaddr, size)) {
 			return false;
 		}
 		std::shared_lock lock(m_mutex);
+#if defined(KYTY_VIRTUAL_MEMORY_ALLOCATION_TESTS)
+		if (g_test_backing_read != nullptr) {
+			g_test_backing_read(vaddr, size);
+		}
+#endif
 		if constexpr (!copy_private) {
 			if (OverlapsPrivateUnlocked(vaddr, size)) {
 				return false;
