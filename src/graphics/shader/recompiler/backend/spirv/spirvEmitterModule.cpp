@@ -667,10 +667,16 @@ void DefineInputs(EmitterState& state) {
 	if (emulated) {
 		PlanBarycentricEmulation(state);
 	}
+	// The emulated geometry stage forwards parameters as floats, so it keeps no raw varyings.
+	const uint32_t raw_parameters =
+	    state.program.stage == ShaderType::Pixel && !emulated
+	        ? PixelRawParameterMask(*state.input_info.pixel, state.program.info.inputs)
+	        : 0u;
 	for (auto& input: state.inputs) {
 		if (state.program.stage == ShaderType::Pixel &&
 		    input.kind == IR::StageInputKind::Parameter) {
 			const auto location = PixelParameterLocation(state, input.location);
+			input.raw           = location < 32u && (raw_parameters & (1u << location)) != 0;
 			const auto alias = std::ranges::find_if(state.inputs, [&](const InputBinding& other) {
 				return other.kind == IR::StageInputKind::Parameter && other.variable_id != 0 &&
 				       PixelParameterLocation(state, other.location) == location;
@@ -678,6 +684,7 @@ void DefineInputs(EmitterState& state) {
 			if (alias != state.inputs.end()) {
 				EXIT_IF(alias->per_vertex != input.per_vertex);
 				input.variable_id = alias->variable_id;
+				input.raw         = alias->raw;
 				continue;
 			}
 		}
@@ -721,10 +728,10 @@ void DefineInputs(EmitterState& state) {
 					// Emulated vertices travel as uint so their exact bits survive the copy.
 					type = state.builder.Type(
 					    spv::OpTypeArray,
-					    emulated ? TypeU32Vector(state, 4) : TypeF32Vector(state, 4),
+					    emulated || input.raw ? TypeU32Vector(state, 4) : TypeF32Vector(state, 4),
 					    ConstantU32(state, 3));
 				} else {
-					type = TypeF32Vector(state, 4);
+					type = input.raw ? TypeU32Vector(state, 4) : TypeF32Vector(state, 4);
 				}
 				break;
 			default: break;
@@ -950,7 +957,12 @@ void DefineOutputs(EmitterState& state) {
 				    binding.index < std::size(state.input_info.pixel->target_output_mode) &&
 				    (state.input_info.pixel->target_output_mode[binding.index] == 7u ||
 				     (state.input_info.pixel->target_packed_unorm_mask & (1u << binding.index)) != 0u);
-				const auto type = uint_output ? TypeU32Vector(state, 4) : TypeF32Vector(state, 4);
+				if (binding.kind == IR::StageOutputKind::Parameter &&
+				    IsRawParameterOutput(state, binding.location)) {
+					binding.raw = true;
+				}
+				const auto type = uint_output || binding.raw ? TypeU32Vector(state, 4)
+				                                              : TypeF32Vector(state, 4);
 				binding.variable_id = DefineInterfaceVariable(state, type, spv::StorageClassOutput,
 				                                              binding.debug_name.c_str());
 				const bool dual_source = binding.kind == IR::StageOutputKind::Mrt &&

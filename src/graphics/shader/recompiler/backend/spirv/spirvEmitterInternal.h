@@ -33,11 +33,14 @@ struct InputBinding : IR::StageInput {
 	uint32_t variable_id = 0;
 	// Barycentric emulation: the input location the generated geometry stage writes.
 	uint32_t emulated_location = UINT32_MAX;
+	// A raw parameter: an integer varying holding the guest's 32-bit words.
+	bool raw = false;
 };
 
 struct OutputBinding : IR::StageOutput {
 	uint32_t variable_id        = 0;
 	uint32_t mesh_data_variable = 0;
+	bool     raw                = false;
 };
 
 using ImageDimension = Decoder::ImageDimension;
@@ -366,6 +369,14 @@ void EmitMeshBoundsViolation(EmitterState& state, uint32_t kind, uint32_t value,
 inline bool BarycentricsEmulated(const EmitterState& state) {
 	return state.program.stage == ShaderType::Pixel &&
 	       state.program.info.barycentric_emulation.enabled;
+}
+
+// The last pre-rasterization stage writes this parameter location as an integer varying. The
+// emulated mesh path and the barycentric geometry stage move parameters as floats and opt out.
+[[nodiscard]] inline bool IsRawParameterOutput(const EmitterState& state, uint32_t location) {
+	return location < 32u && state.program.stage != ShaderType::Pixel &&
+	       !MeshEmulated(state) && state.input_info.vertex != nullptr &&
+	       (state.input_info.vertex->raw_parameter_mask & (1u << location)) != 0u;
 }
 
 // One component of one vertex of a per-vertex pixel parameter, as an f32 value.

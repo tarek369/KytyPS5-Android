@@ -27,6 +27,7 @@
 #include "graphics/host_gpu/renderer/render.h"
 #include "graphics/host_gpu/renderer/renderContext.h"
 #include "graphics/shader/recompiler/ShaderRecompiler.h"
+#include "graphics/shader/recompiler/backend/spirv/SpirvEmitter.h"
 #include "graphics/shader/recompiler/ir/passes/ResourceMemo.h"
 #include "graphics/shader/shaderCompiler.h"
 #include "graphics/shader/loopGuard.h"
@@ -1671,9 +1672,19 @@ PipelineCache::GraphicsPrograms PipelineCache::GetGraphicsPrograms(
 		push_data_cursor = first_push_data_cursor;
 		// Every stage is requested even when an earlier one is still translating, so the workers
 		// translate them in parallel; the draw is skipped until all are installed.
+		auto& last_stage = vertex_info[tess_active ? 2u : 0u];
+		last_stage.raw_parameter_mask = 0;
 		if (pixel_active) {
 			result.pixel = m_program_cache->Get(pixel_params, pixel_info, push_data_cursor, true);
 			result.ready = result.ready && static_cast<bool>(result.pixel);
+			// The last pre-rasterization stage writes the pixel shader's parameters read only
+			// per-vertex or flat as integers, so their words cross the interface unchanged. The
+			// emulated mesh path and the barycentric geometry stage move floats and opt out.
+			if (result.pixel && pixel_info.stage.program != nullptr && !mesh_emulated &&
+			    !pixel_info.stage.program->info.barycentric_emulation.enabled) {
+				last_stage.raw_parameter_mask = ShaderRecompiler::Spirv::PixelRawParameterMask(
+				    pixel_info, pixel_info.stage.program->info.inputs);
+			}
 		}
 		for (uint32_t i = 0; i < (tess_active ? 3u : 1u); i++) {
 			result.vertex[i] =

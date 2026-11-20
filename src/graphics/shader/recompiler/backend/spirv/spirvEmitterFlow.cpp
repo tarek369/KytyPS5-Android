@@ -227,6 +227,15 @@ uint32_t EmitAttribute(EmitterState& state, uint32_t attr, uint32_t chan) {
 		state.builder.AddFunction(spv::OpBitcast, TypeU32(state), bits, sum);
 		return bits;
 	}
+	if (input->raw) {
+		// The varying already holds the guest's words.
+		const auto vector    = state.builder.AllocateId();
+		const auto component = state.builder.AllocateId();
+		state.builder.AddFunction(spv::OpLoad, TypeU32Vector(state, 4), vector, input->variable_id);
+		state.builder.AddFunction(spv::OpCompositeExtract, TypeU32(state), component, vector,
+		                          chan & 3u);
+		return component;
+	}
 	const auto vector    = state.builder.AllocateId();
 	const auto component = state.builder.AllocateId();
 	const auto bits      = state.builder.AllocateId();
@@ -504,11 +513,20 @@ void EmitPackedVaryingOutputs(EmitterState& state) {
 			uint32_t bits = ConstantU32(state, 0);
 			if (source != state.outputs.end()) {
 				const auto vector = state.builder.AllocateId();
-				state.builder.AddFunction(spv::OpLoad, vec4, vector, source->variable_id);
 				const auto component = state.builder.AllocateId();
-				state.builder.AddFunction(spv::OpCompositeExtract, f, component, vector,
-				                          entry.source_component & 3u);
-				bits = Unary(state, spv::OpBitcast, u, component);
+				if (source->raw) {
+					// A raw output already holds the dword.
+					state.builder.AddFunction(spv::OpLoad, TypeU32Vector(state, 4), vector,
+					                          source->variable_id);
+					state.builder.AddFunction(spv::OpCompositeExtract, u, component, vector,
+					                          entry.source_component & 3u);
+					bits = component;
+				} else {
+					state.builder.AddFunction(spv::OpLoad, vec4, vector, source->variable_id);
+					state.builder.AddFunction(spv::OpCompositeExtract, f, component, vector,
+					                          entry.source_component & 3u);
+					bits = Unary(state, spv::OpBitcast, u, component);
+				}
 			}
 			uint32_t value = 0;
 			if (flat) {
@@ -549,15 +567,16 @@ void EmitPackedVaryingOutputs(EmitterState& state) {
 
 uint32_t EmitPerVertexComponentF32(EmitterState& state, const InputBinding& input, uint32_t vertex,
                                    uint32_t component) {
-	const bool emulated = BarycentricsEmulated(state);
-	const auto type     = emulated ? TypeU32(state) : TypeF32(state);
+	// Emulated vertices and raw varyings travel as uint so their exact bits survive.
+	const bool integer  = BarycentricsEmulated(state) || input.raw;
+	const auto type     = integer ? TypeU32(state) : TypeF32(state);
 	const auto pointer  = state.builder.AllocateId();
 	const auto value    = state.builder.AllocateId();
 	state.builder.AddFunction(spv::OpAccessChain, TypePointer(state, spv::StorageClassInput, type),
 	                          pointer, input.variable_id, ConstantU32(state, vertex),
 	                          ConstantU32(state, component));
 	state.builder.AddFunction(spv::OpLoad, type, value, pointer);
-	if (!emulated) {
+	if (!integer) {
 		return value;
 	}
 	const auto bits = state.builder.AllocateId();
@@ -755,6 +774,11 @@ void EmitSetAttribute(ValueEmitContext& ctx, const IR::Inst& inst) {
 			    variable, ConstantU32(state, 0));
 			state.builder.AddFunction(spv::OpStore, pointer, value);
 		} else {
+			const auto output =
+			    std::ranges::find(state.outputs, variable, &OutputBinding::variable_id);
+			if (output != state.outputs.end() && output->raw) {
+				value = Unary(state, spv::OpBitcast, TypeU32Vector(state, 4), value);
+			}
 			state.builder.AddFunction(spv::OpStore, variable, value);
 		}
 	});

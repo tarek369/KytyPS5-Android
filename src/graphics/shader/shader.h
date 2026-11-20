@@ -185,6 +185,9 @@ struct ShaderVertexInputInfo {
 	// LDS_SIZE of the GS stage a non-NGG vertex shader runs on; usually zero.
 	uint32_t                lds_size_dwords     = 0;
 	uint32_t                pa_cl_vs_out_cntl    = 0;
+	// Last pre-rasterization stage: locations the pixel shader reads only per-vertex or flat. These
+	// integer varyings keep raw 32-bit words, which float varyings need not do for NaN patterns.
+	uint32_t                raw_parameter_mask   = 0;
 	ShaderClipSpaceTransform clip_space;
 	ShaderMeshInputInfo      mesh;
 	ShaderTessellationInputInfo tess;

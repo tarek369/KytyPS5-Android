@@ -503,6 +503,11 @@ void BuildStageStaticKey(const ShaderVertexInputInfo& info, std::vector<uint32_t
 		key.push_back(0x1d000000u | (static_cast<uint32_t>(static_cast<uint8_t>(info.indirect.vertex_sgpr)) << 8u) |
 		              static_cast<uint8_t>(info.indirect.instance_sgpr));
 	}
+	// Only when set, so keys of draws without raw varyings stay as they were.
+	if (info.raw_parameter_mask != 0) {
+		key.push_back(0x9b000000u);
+		key.push_back(info.raw_parameter_mask);
+	}
 	if (info.packed_varyings.count != 0) {
 		EXIT_IF(info.packed_varyings.count > ShaderPackedVaryingRequest::MaxEntries);
 		key.push_back(0x9a000000u | info.packed_varyings.count);
