@@ -779,18 +779,29 @@ void RenderExecutor::PrepareBindings(const ShaderStageRuntime& runtime,
 	prepared.shader_data_buffer = {};
 	prepared.shared_memory = {};
 	prepared.images.resize(program.info.images.size());
+	prepared.image_sources.resize(program.info.images.size());
 	prepared.samplers.clear();
 	prepared.shader_data.clear();
 	auto* slots = (BindMemo::Bits() & BindMemo::TextureDesc) != 0
 	                  ? m_texture_desc_memo.SlotsFor(&program, program.info.images.size()).data()
 	                  : nullptr;
+	auto& resolve_cache = m_context.GetResolveCache();
 	for (uint32_t i = 0; i < program.info.images.size(); i++) {
-		auto binding = ResolveTexture(program.info.images[i], snapshot.images[i],
-		                              slots != nullptr ? &slots[i] : nullptr);
-		BindImage(binding.image_id, binding.desc.type == TextureCache::BindingType::Storage);
-		binding.mip_views.swap(prepared.images[i].mip_views);
-		binding.mip_views.clear();
-		prepared.images[i] = std::move(binding);
+		auto& image  = prepared.images[i];
+		auto& source = prepared.image_sources[i];
+		// The same resource and descriptor value resolve to the same image while the resolve
+		// cache vouches for it (the image set, draw window and tick unchanged).
+		if (!source.valid || !(source.value == snapshot.images[i]) ||
+		    !(source.resource == program.info.images[i]) ||
+		    !resolve_cache.Reuse(image.image_id, image.desc.stamp)) {
+			auto binding = ResolveTexture(program.info.images[i], snapshot.images[i],
+			                              slots != nullptr ? &slots[i] : nullptr);
+			source = {true, snapshot.images[i], program.info.images[i]};
+			binding.mip_views.swap(image.mip_views);
+			binding.mip_views.clear();
+			image = std::move(binding);
+		}
+		BindImage(image.image_id, image.desc.type == TextureCache::BindingType::Storage);
 	}
 	prepared.samplers.reserve(program.info.samplers.size());
 	for (uint32_t i = 0; i < program.info.samplers.size(); i++) {

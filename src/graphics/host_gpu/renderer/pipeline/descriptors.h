@@ -34,6 +34,12 @@ struct PreparedBindings {
 		uint64_t size    = 0;
 		BufferId id;
 	};
+	// What an image was resolved from: the descriptor value and the resource it was read for.
+	struct ImageSource {
+		bool                                  valid = false;
+		ShaderRecompiler::IR::DescriptorValue value;
+		ShaderRecompiler::IR::ImageResource   resource;
+	};
 
 	// The draw owns the immutable compiled-program/runtime-snapshot association through commit.
 	const ShaderStageRuntime* runtime = nullptr;
@@ -42,6 +48,7 @@ struct PreparedBindings {
 	std::vector<BufferSource>             buffer_sources;
 	std::vector<vk::DescriptorBufferInfo> buffers;
 	std::vector<TextureBinding>           images;
+	std::vector<ImageSource>              image_sources;
 	std::vector<vk::Sampler>              samplers;
 	vk::DescriptorBufferInfo              gds {nullptr, 0, VK_WHOLE_SIZE};
 	vk::DescriptorBufferInfo              flattened_srt;

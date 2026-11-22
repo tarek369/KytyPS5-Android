@@ -78,6 +78,7 @@ public:
 	void                   EndDrawWindow() noexcept {
 		m_draw_window.fetch_add(1, std::memory_order_acq_rel);
 	}
+	[[nodiscard]] uint64_t DrawWindow() const noexcept { return m_draw_window.load(std::memory_order_acquire); }
 	[[nodiscard]] Buffer&  GetBuffer(BufferId id) { return m_slot_buffers[id]; }
 	[[nodiscard]] BufferId FindBuffer(uint64_t vaddr, uint64_t size);
 	[[nodiscard]] std::pair<Buffer*, uint64_t> ObtainBuffer(uint64_t vaddr, uint64_t size,

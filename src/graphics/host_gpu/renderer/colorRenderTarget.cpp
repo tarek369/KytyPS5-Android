@@ -275,6 +275,10 @@ void RenderExecutor::ResolveRenderColorTarget(CommandBuffer& buffer, RenderColor
 
 		return;
 	}
+	if (m_context.GetResolveCache().FindColor(rt_slot, rt, exact_format, r)) {
+		BindRenderTarget(r.image_id);
+		return;
+	}
 	// bind-memo bit RenderTargetDesc (not with debug dumps: the translation logs its registers).
 	const bool memo = (BindMemo::Bits() & BindMemo::RenderTargetDesc) != 0 && !graphics_debug_dump_enabled();
 	if (const auto* known = memo ? m_color_target_memo.Find(rt_slot, rt, render_target_slice_offset) : nullptr) {
@@ -291,6 +295,7 @@ void RenderExecutor::ResolveRenderColorTarget(CommandBuffer& buffer, RenderColor
 	auto& texture_cache = m_context.GetTextureCache();
 	r.image_id          = texture_cache.FindImage(r.desc, exact_format);
 	BindRenderTarget(r.image_id);
+	m_context.GetResolveCache().SetColor(rt_slot, rt, exact_format, r);
 }
 
 } // namespace Libs::Graphics
