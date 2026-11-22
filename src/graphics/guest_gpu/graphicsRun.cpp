@@ -985,6 +985,18 @@ void CommandProcessor::ProcessPm4(Pm4Execution& execution) {
 			                           opcode == Pm4::IT_NOP ? 256u + (KYTY_PM4_R(packet_header) & 0xffu) : opcode);
 			buffer_cache.StampPendingWrites();
 		}
+		// The window is read by the record thread (BufferCache::ObtainBuffer), so it only ends
+		// where that thread is drained: inline packets, or every packet without the pipeline. A
+		// pipelined packet outside the keep set (dispatch, front-only) tells the guest CPU nothing.
+		// Custom NOPs (fences, flips, release_mem) do, though they share IT_NOP with the markers.
+		if (inline_packet || !m_pipe_on) {
+			const uint32_t r = KYTY_PM4_R(packet_header);
+			const bool signals_guest = opcode == Pm4::IT_NOP && r != 0 && r != Pm4::R_PUSH_MARKER &&
+			                           r != Pm4::R_POP_MARKER && r != Pm4::R_CONTEXT_STATE;
+			if (!g_cp_op_keeps_draw_window[opcode] || signals_guest) {
+				buffer_cache.EndDrawWindow();
+			}
+		}
 		Common::PerfStats::SetPm4Opcode(
 		    opcode == Pm4::IT_NOP ? opcode | (KYTY_PM4_R(packet_header) << 8u) : opcode);
 		ProcessWatchdog::OnPacket(cursor.commands.data(), cursor.offset_dw, total_dw,

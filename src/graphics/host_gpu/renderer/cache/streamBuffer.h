@@ -117,6 +117,8 @@ public:
 	                                                bool allow_wait = true);
 	void                                        Commit();
 	[[nodiscard]] uint64_t Copy(const void* source, uint64_t size, uint64_t alignment = 0);
+	// Bytes the ring has moved past; a wrap skips the rest of the lap.
+	[[nodiscard]] uint64_t Position() const noexcept { return m_lap_start + m_offset; }
 
 private:
 	friend struct StreamBufferTestAccess;
@@ -133,6 +135,7 @@ private:
 	                                                uint64_t requested_upper_bound, bool allow_wait,
 	                                                size_t& wait_cursor, uint64_t& wait_bound);
 
+	uint64_t              m_lap_start   = 0;
 	uint64_t              m_offset      = 0;
 	uint64_t              m_mapped_size = 0;
 	std::vector<Watch>    m_current_watches;

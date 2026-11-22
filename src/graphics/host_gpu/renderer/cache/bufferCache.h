@@ -72,6 +72,12 @@ public:
 	// copies the bytes (see ReadMemory).
 	static void SetGuestReadWait(bool enabled);
 	[[nodiscard]] static bool GuestReadWaitStartValue();
+	// Ends the draw window, whose draws share the stream copies of CPU-written ranges. The front
+	// calls it only while the record thread is drained (it reads the window in ObtainBuffer); the
+	// release store pairs with the acquire load there.
+	void                   EndDrawWindow() noexcept {
+		m_draw_window.store(m_draw_window.load(std::memory_order_relaxed) + 1, std::memory_order_release);
+	}
 	[[nodiscard]] Buffer&  GetBuffer(BufferId id) { return m_slot_buffers[id]; }
 	[[nodiscard]] BufferId FindBuffer(uint64_t vaddr, uint64_t size);
 	[[nodiscard]] std::pair<Buffer*, uint64_t> ObtainBuffer(uint64_t vaddr, uint64_t size,
@@ -165,6 +171,18 @@ private:
 		uint64_t            end;
 		bool                has_stream_leap;
 	};
+
+	// The stream copy of a CPU-written range, in a slot picked by its address.
+	struct StreamCopy {
+		const StreamBuffer* stream   = nullptr;
+		uint64_t            vaddr    = 0;
+		uint64_t            size     = 0;
+		uint64_t            window   = 0;
+		uint64_t            tick     = 0;
+		uint64_t            offset   = 0;
+		uint64_t            position = 0;
+	};
+	static constexpr uint32_t STREAM_COPY_BITS = 10;
 
 	using PageTable = MultiLevelPageTable<BufferId, CACHING_PAGEBITS,
 	                                      Common::AddressLayout::kTrackerAddressBits, 20>;
@@ -267,6 +285,8 @@ private:
 	StreamBuffer                                      m_device_buffer;
 	std::unique_ptr<MeshEmulationRing>                m_mesh_emulation_ring;
 	std::unique_ptr<MeshEmulationRing>                m_indirect_draw_ring;
+	std::array<StreamCopy, 1u << STREAM_COPY_BITS>    m_stream_copies {};
+	std::atomic<uint64_t>                             m_draw_window {0};
 	TextureCache&                                     m_texture_cache;
 	uint64_t                                          m_total_used_memory  = 0;
 	uint64_t m_trigger_gc_memory  = 1ull * 1024 * 1024 * 1024;

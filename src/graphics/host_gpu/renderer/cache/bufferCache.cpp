@@ -1113,11 +1113,22 @@ std::pair<Buffer*, uint64_t> BufferCache::ObtainBuffer(uint64_t vaddr, uint64_t 
 	if (!is_written && size <= CACHING_PAGESIZE &&
 	    !m_memory_tracker.IsRegionGpuModified(vaddr, size) &&
 	    m_memory_tracker.IsRegionCpuModified(vaddr, size)) {
+		// Within one draw window the guest has no signal to rewrite the range. A copy made in this
+		// tick at most an eighth of a lap ago is nearly a lap ahead of the ring's writes, like a
+		// fresh copy, even if the draw's preparation submits the tick.
+		auto&      stream = SmallReadStream();
+		auto&      copy   = m_stream_copies[(vaddr * 0x9e3779b97f4a7c15ull) >> (64u - STREAM_COPY_BITS)];
+		const auto tick   = m_scheduler.CurrentTick();
+		const auto window = m_draw_window.load(std::memory_order_acquire);
+		if (copy.stream == &stream && copy.vaddr == vaddr && copy.size == size &&
+		    copy.window == window && copy.tick == tick &&
+		    stream.Position() - copy.position <= stream.Size() / 8) {
+			return {&stream, copy.offset};
+		}
 		const auto alignment = std::max<uint64_t>(
 		    m_graphics.physical_device_properties.limits.minUniformBufferOffsetAlignment, 1);
 		const bool stats   = UploadStats::Enabled();
 		const auto start   = stats ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {};
-		auto&      stream  = SmallReadStream();
 		const auto promote = StreamPromoteThreshold();
 		if (promote == 0 && m_stream_promote_prev > 0) {
 			for (const auto& [address, bytes]: m_stream_promoted) {
@@ -1166,6 +1177,7 @@ std::pair<Buffer*, uint64_t> BufferCache::ObtainBuffer(uint64_t vaddr, uint64_t 
 				if (mapped != nullptr) {
 					std::memcpy(mapped, scratch.data(), static_cast<size_t>(size));
 					stream.Commit();
+					copy = {&stream, vaddr, size, window, tick, offset, stream.Position()};
 					if (stats) {
 						UploadStats::NoteStream(vaddr, size, scratch.data(),
 						                        static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -1182,6 +1194,7 @@ std::pair<Buffer*, uint64_t> BufferCache::ObtainBuffer(uint64_t vaddr, uint64_t 
 					EXIT("BufferCache: failed to read sparse guest buffer memory\n");
 				}
 				stream.Commit();
+				copy = {&stream, vaddr, size, window, tick, offset, stream.Position()};
 				if (stats) {
 					const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
 					                    std::chrono::steady_clock::now() - start)
