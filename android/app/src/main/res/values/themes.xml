@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.KytyPS5" parent="@android:style/Theme.DeviceDefault.NoActionBar" />
+    <!-- Colours mirror ui/Theme.kt (INK). The launcher draws all its own surfaces. -->
+    <style name="Theme.KytyPS5" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@color/launcher_ink</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
 
     <!-- Fullscreen, no action bar. The emulator draws edge to edge through SDL. -->
     <style name="Theme.KytyPS5.Game" parent="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">

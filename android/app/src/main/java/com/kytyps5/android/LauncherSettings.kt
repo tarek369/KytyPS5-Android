@@ -62,6 +62,13 @@ class LauncherSettings(context: Context) {
             prefs.edit().putBoolean(KEY_GPU_TURBO, value).apply()
         }
 
+    /** Path of the game last started, selected again when the launcher opens. */
+    var lastPlayedPath: String?
+        get() = prefs.getString(KEY_LAST_PLAYED, null)
+        set(value) {
+            prefs.edit().apply { if (value == null) remove(KEY_LAST_PLAYED) else putString(KEY_LAST_PLAYED, value) }.apply()
+        }
+
     /** Raw "debug switches" text (KEY=VALUE per line), applied to every game start; see DebugSwitches. */
     var debugSwitches: String
         get() = prefs.getString(KEY_DEBUG_SWITCHES, "") ?: ""
@@ -120,6 +127,7 @@ class LauncherSettings(context: Context) {
         private const val KEY_HUD = "hud_enabled"
         private const val KEY_TOUCH_CONTROLS = "touch_controls_enabled"
         private const val KEY_GPU_TURBO = "gpu_turbo"
+        private const val KEY_LAST_PLAYED = "last_played"
         private const val KEY_DEBUG_SWITCHES = "debug_switches"
         private const val KEY_GAME_SETTINGS_PREFIX = "game_settings:"
         private const val KEY_GAME_PRESETS_PREFIX = "game_presets:"

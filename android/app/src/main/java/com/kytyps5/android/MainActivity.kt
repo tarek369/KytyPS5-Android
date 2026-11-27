@@ -3,7 +3,7 @@ package com.kytyps5.android
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.graphics.Typeface
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
@@ -11,71 +11,90 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.Settings
-import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
-import android.view.ViewGroup
-import android.widget.Button
-import android.widget.CheckBox
-import android.widget.GridView
-import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
-import android.widget.TextView
+import android.widget.FrameLayout
+import android.widget.Toast
+import com.kytyps5.android.diagnostics.CrashSentinel
+import com.kytyps5.android.diagnostics.DriverCrashGuard
+import com.kytyps5.android.diagnostics.DriverRevert
+import com.kytyps5.android.diagnostics.LogExport
 import com.kytyps5.android.input.OverlayProfileStore
 import com.kytyps5.android.library.CoverLoader
-import com.kytyps5.android.library.GameGridAdapter
-import com.kytyps5.android.library.GameSettingsDialog
+import com.kytyps5.android.library.LibraryActions
+import com.kytyps5.android.library.LibraryScreen
 import com.kytyps5.android.presets.GamePresets
+import com.kytyps5.android.settings.SettingsHost
+import com.kytyps5.android.settings.SettingsScope
+import com.kytyps5.android.settings.SettingsScreen
+import com.kytyps5.android.ui.ModalDialog
+import com.kytyps5.android.ui.Theme
+import com.kytyps5.android.ui.dp
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
-/** Game picker: checks all-files access, picks and scans the games folder, launches [GameActivity]. */
-class MainActivity : Activity() {
+/**
+ * Launcher shell: owns the services, shows the library home or the settings screen, scans the games
+ * folder and starts [GameActivity]. The screens themselves live in library/ and settings/.
+ */
+class MainActivity : Activity(), SettingsHost, LibraryActions {
 
+    override val activity: Activity get() = this
     private lateinit var settings: LauncherSettings
-    private lateinit var drivers: GpuDriverPanel
+    override lateinit var drivers: GpuDriverController
+    override lateinit var presets: GamePresets
+    override lateinit var layouts: OverlayProfileStore
+    private lateinit var launcher: LaunchCoordinator
+    private lateinit var covers: CoverLoader
+    private lateinit var library: LibraryScreen
+    private lateinit var root: FrameLayout
+
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var scanRequest = 0
-
-    private lateinit var nativeStatus: TextView
-    private lateinit var storageStatus: TextView
-    private lateinit var grantButton: Button
-    private lateinit var folderPath: TextView
-    private lateinit var resolutionGroup: RadioGroup
-    private lateinit var renderScaleGroup: RadioGroup
-    private lateinit var message: TextView
-    private lateinit var covers: CoverLoader
-    private lateinit var grid: GameGridAdapter
-    private lateinit var gameSettings: GameSettingsDialog
-
-    private val Int.dp: Int get() = (this * resources.displayMetrics.density).toInt()
+    private var games: List<GameEntry> = emptyList()
+    private var lastStatus = ""
+    private var settingsScreen: SettingsScreen? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         settings = LauncherSettings(this)
-        drivers = GpuDriverPanel(
-            activity = this,
-            settings = settings,
-            worker = worker,
-            post = { mainHandler.post(it) },
-            showMessage = ::showMessage,
-            label = { label(it) },
-        )
-        covers = CoverLoader(targetPx = COVER_DP.dp)
-        grid = GameGridAdapter(this, covers, COVER_DP.dp, onPlay = ::launch, onSettings = { gameSettings.show(it) })
-        gameSettings = GameSettingsDialog(
-            activity = this,
-            settings = settings,
-            layouts = OverlayProfileStore(File(filesDir, OverlayProfileStore.DIRECTORY_NAME)),
-            presets = GamePresets(this, settings),
-            driverLabel = { drivers.gameButtonText(it.path) },
-            chooseDriver = { game, done -> drivers.chooseForGame(game, done) },
-        )
-        setContentView(buildUi())
+        drivers = GpuDriverController(this, settings, worker, { mainHandler.post(it) }, ::showMessage)
+        presets = GamePresets(this, settings)
+        layouts = OverlayProfileStore(File(filesDir, OverlayProfileStore.DIRECTORY_NAME))
+        launcher = LaunchCoordinator(this, settings, drivers)
+        covers = CoverLoader(targetPx = dp(Theme.HERO_COVER))
+        root = FrameLayout(this).apply {
+            setBackgroundColor(Theme.INK)
+            setOnApplyWindowInsetsListener { view, insets ->
+                val bars = insets.getInsets(WindowInsets.Type.systemBars())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                insets
+            }
+        }
+        setContentView(root)
+        showLibrary()
+        revertCrashingDriver()
         applyDefaultGpuDriver()
+    }
+
+    /** A custom driver that failed to start the emulator twice in a row is dropped, and the user is told which. */
+    private fun revertCrashingDriver() {
+        val revert = DriverCrashGuard(CrashSentinel(filesDir), settings, drivers.store).revertIfCrashing() ?: return
+        showRevertDialog(revert)
+    }
+
+    private fun showRevertDialog(revert: DriverRevert) {
+        ModalDialog.message(
+            this,
+            "Switched back to the system driver",
+            "The GPU driver \"${revert.driverName}\" stopped the emulator during startup ${revert.failedLaunches} times in a row, " +
+                "so KytyPS5 turned it off and will use the system driver instead. " +
+                "You can select it again under Settings > GPU driver.",
+            button = "Got it",
+        )
     }
 
     /** Installs the bundled Turnip on Adreno 8xx on first run (off the main thread: EGL probe + unzip). */
@@ -83,10 +102,7 @@ class MainActivity : Activity() {
         val setup = DefaultGpuDriverSetup(this, settings, drivers.store)
         worker.execute {
             val changed = setup.apply() ?: return@execute
-            mainHandler.post {
-                drivers.refresh()
-                showMessage(changed)
-            }
+            mainHandler.post { showMessage(changed) }
         }
     }
 
@@ -99,6 +115,7 @@ class MainActivity : Activity() {
         } else {
             showMessage("Grant all-files access to scan for games.")
         }
+        settingsScreen?.rebuildPanel()
     }
 
     override fun onDestroy() {
@@ -107,120 +124,97 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    private fun buildUi(): View {
-        nativeStatus = label(
-            if (NativeLibrary.isInstalled(this)) {
-                "Emulator library: installed"
-            } else {
-                "Emulator library: missing (${NativeLibrary.FILE_NAME} is not in this build)"
-            },
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (settingsScreen == null) showLibrary()
+    }
+
+    @Deprecated("Back is handled here so the settings screen can ask before discarding edits.")
+    override fun onBackPressed() {
+        val screen = settingsScreen
+        if (screen != null) screen.requestClose() else super.onBackPressed()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_B && settingsScreen != null) {
+            onBackPressed()
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    // --- screens -----------------------------------------------------------------------------
+
+    private fun showLibrary() {
+        library = LibraryScreen(this, covers, this)
+        root.removeAllViews()
+        root.addView(library.root)
+        library.setAccessGranted(Environment.isExternalStorageManager())
+        library.setStatus(lastStatus)
+        if (games.isNotEmpty()) library.setGames(games, settings.lastPlayedPath)
+    }
+
+    private fun openScreen(scope: SettingsScope) {
+        val screen = SettingsScreen(this, settings, scope) { applied -> closeSettings(applied) }
+        settingsScreen = screen
+        root.removeAllViews()
+        root.addView(screen.root)
+    }
+
+    private fun closeSettings(applied: Boolean) {
+        settingsScreen = null
+        showLibrary()
+        if (applied) library.refreshSummary()
+    }
+
+    // --- LibraryActions ----------------------------------------------------------------------
+
+    override fun play(game: GameEntry) = launcher.launch(game)
+    override fun openGameSettings(game: GameEntry) = openScreen(SettingsScope.Game(game))
+    override fun openSettings() = openScreen(SettingsScope.Global)
+    override fun chooseFolder() = chooseGamesFolder()
+    override fun rescan() = rescanGames()
+    override fun grantAccess() = grantAllFilesAccess()
+
+    override fun summaryFor(game: GameEntry): String {
+        val options = LaunchOptions.resolve(
+            settings.resolution, settings.hudEnabled, settings.touchControlsEnabled,
+            settings.gameSettings(game.path), settings.renderScale, settings.gpuTurbo,
         )
-        storageStatus = label("")
-        grantButton = Button(this).apply {
-            text = "Grant all-files access"
-            setOnClickListener { openAllFilesAccessSettings() }
-        }
-        folderPath = label(settings.gamesRoot, sizeSp = 16f)
-        resolutionGroup = buildResolutionGroup()
-        renderScaleGroup = buildRenderScaleGroup()
-        message = label("", secondary = true)
-
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(16.dp, 16.dp, 16.dp, 16.dp)
-            addView(label("KytyPS5", sizeSp = 22f, bold = true))
-            addView(nativeStatus)
-            addView(storageStatus)
-            addView(grantButton)
-            addView(label("Games folder", bold = true))
-            addView(
-                LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    addView(folderPath, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                    addView(Button(context).apply {
-                        text = "Choose folder…"
-                        setOnClickListener { openFolderPicker() }
-                    })
-                    addView(Button(context).apply {
-                        text = "Rescan"
-                        setOnClickListener { onScanRequested() }
-                    })
-                },
-            )
-            addView(
-                LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    addView(label("Resolution  ", bold = true))
-                    addView(resolutionGroup)
-                    addView(label("  Render scale  ", bold = true))
-                    addView(renderScaleGroup)
-                    addView(toggle("Performance HUD", settings.hudEnabled) { settings.hudEnabled = it })
-                    addView(toggle("Touch controls", settings.touchControlsEnabled) { settings.touchControlsEnabled = it })
-                    addView(toggle(GameSettingsDialog.GPU_TURBO_LABEL, settings.gpuTurbo) { settings.gpuTurbo = it })
-                },
-            )
-            addView(label("GPU driver", bold = true))
-            addView(drivers.build(onChanged = {}))
-            addView(message)
-            addView(
-                GridView(context).apply {
-                    adapter = grid
-                    numColumns = GridView.AUTO_FIT
-                    columnWidth = (COVER_DP + 12).dp
-                    stretchMode = GridView.STRETCH_SPACING_UNIFORM
-                    verticalSpacing = 4.dp
-                },
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
-            )
-        }
-        // Edge-to-edge (targetSdk 35): keep content below the status bar and above the nav bar.
-        content.setOnApplyWindowInsetsListener { view, insets ->
-            val bars = insets.getInsets(WindowInsets.Type.systemBars())
-            view.setPadding(16.dp + bars.left, 16.dp + bars.top, 16.dp + bars.right, 16.dp + bars.bottom)
-            insets
-        }
-        return content
+        return "${options.resolution.label}, render ${options.renderScale.label}\nGPU driver: ${drivers.summaryFor(game.path)}"
     }
 
-    private fun buildResolutionGroup(): RadioGroup {
-        val group = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
-        Resolution.entries.forEach { resolution ->
-            group.addView(
-                RadioButton(this).apply {
-                    id = View.generateViewId()
-                    text = resolution.label
-                    tag = resolution
-                    isChecked = resolution == settings.resolution
-                },
-            )
-        }
-        group.setOnCheckedChangeListener { _, checkedId ->
-            (group.findViewById<View>(checkedId)?.tag as? Resolution)?.let { settings.resolution = it }
-        }
-        return group
+    override fun selectionChanged(game: GameEntry) = Unit
+
+    // --- SettingsHost ------------------------------------------------------------------------
+
+    override fun gamesRoot(): String = settings.gamesRoot
+    override fun hasAllFilesAccess(): Boolean = Environment.isExternalStorageManager()
+    override fun debugSwitches(): String = settings.debugSwitches
+    override fun saveDebugSwitches(text: String) {
+        settings.debugSwitches = text
     }
 
-    private fun buildRenderScaleGroup(): RadioGroup {
-        val group = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
-        RenderScale.entries.forEach { scale ->
-            group.addView(
-                RadioButton(this).apply {
-                    id = View.generateViewId()
-                    text = scale.label
-                    tag = scale
-                    isChecked = scale == settings.renderScale
-                },
-            )
+    override fun nativeLibraryStatus(): String =
+        if (NativeLibrary.isInstalled(this)) "Installed." else "Missing: ${NativeLibrary.FILE_NAME} is not in this build."
+
+    override fun versionName(): String =
+        runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "unknown"
+
+    override fun exportLog() {
+        when (val prepared = LogExport.prepare(filesDir)) {
+            is LogExport.Prepared.Unavailable -> ModalDialog.message(this, "No log to export", prepared.reason)
+            is LogExport.Prepared.Ready -> try {
+                startActivity(LogExport.chooser(this, "Export game log"))
+            } catch (e: ActivityNotFoundException) {
+                ModalDialog.message(this, "Cannot share", "No app on this device can receive the log file.")
+            }
         }
-        group.setOnCheckedChangeListener { _, checkedId ->
-            (group.findViewById<View>(checkedId)?.tag as? RenderScale)?.let { settings.renderScale = it }
-        }
-        return group
     }
 
-    private fun onScanRequested() {
+    // --- games folder, scanning and storage access ------------------------------------------
+
+    override fun rescanGames() {
         if (!Environment.isExternalStorageManager()) {
             showMessage("Grant all-files access before scanning.")
             return
@@ -228,7 +222,6 @@ class MainActivity : Activity() {
         scanGames(settings.gamesRoot)
     }
 
-    /** First run: create the default games folder so the picker and the scan start somewhere useful. */
     private fun ensureDefaultGamesFolder() {
         if (settings.gamesRoot != LauncherSettings.DEFAULT_GAMES_ROOT) return
         val folder = File(LauncherSettings.DEFAULT_GAMES_ROOT)
@@ -238,7 +231,7 @@ class MainActivity : Activity() {
     }
 
     /** System folder picker, opened at the current games folder (or its closest existing parent). */
-    private fun openFolderPicker() {
+    override fun chooseGamesFolder() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
         StoragePaths.nearestExistingFolder(settings.gamesRoot)
             ?.let(StoragePaths::initialUriFor)
@@ -253,7 +246,7 @@ class MainActivity : Activity() {
     @Deprecated("Platform Activity result API; this launcher has no AndroidX dependency.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == GpuDriverPanel.REQUEST_PICK_DRIVER && resultCode == RESULT_OK) {
+        if (requestCode == GpuDriverController.REQUEST_PICK_DRIVER && resultCode == RESULT_OK) {
             data?.data?.let(drivers::onPicked)
             return
         }
@@ -264,8 +257,8 @@ class MainActivity : Activity() {
             return
         }
         settings.gamesRoot = path
-        folderPath.text = path
-        onScanRequested()
+        rescanGames()
+        settingsScreen?.rebuildPanel()
     }
 
     /** Scans off the main thread. Only the most recent request may update the list. */
@@ -281,57 +274,25 @@ class MainActivity : Activity() {
     }
 
     private fun renderScan(result: ScanResult) {
-        grid.games = (result as? ScanResult.Found)?.games.orEmpty()
+        games = (result as? ScanResult.Found)?.games.orEmpty()
+        library.setGames(games, settings.lastPlayedPath)
         when (result) {
             is ScanResult.Failure -> showMessage(result.message)
-            is ScanResult.Found -> when {
-                result.games.isEmpty() ->
-                    showMessage("No games found here. Choose a folder containing game dumps (a folder with sce_sys/param.json, or a .zar or .exfat file).")
-                else -> showMessage("${result.games.size} game(s) found. Tap to play, ⚙ or long-press for game settings.")
-            }
+            is ScanResult.Found -> showMessage(
+                if (result.games.isEmpty()) {
+                    "Choose a folder containing game dumps: a folder with sce_sys/param.json, or a .zar or .exfat file."
+                } else {
+                    "${result.games.size} game${if (result.games.size == 1) "" else "s"}"
+                },
+            )
         }
-    }
-
-    private fun launch(game: GameEntry) {
-        val options = LaunchOptions.resolve(
-            globalResolution = settings.resolution,
-            globalHud = settings.hudEnabled,
-            globalTouch = settings.touchControlsEnabled,
-            game = settings.gameSettings(game.path),
-            globalRenderScale = settings.renderScale,
-            globalGpuTurbo = settings.gpuTurbo,
-        )
-        val args = LaunchArgs.forGame(
-            game.path, options.resolution, drivers.driverDirFor(game.path), options.renderScale, options.gpuTurbo,
-        )
-        startActivity(
-            Intent(this, GameActivity::class.java)
-                .putExtra(LaunchArgs.EXTRA_GAME_ARGS, args)
-                .putExtra(LaunchArgs.EXTRA_GAME_PATH, game.path)
-                .putExtra(LaunchArgs.EXTRA_ENV, options.env.map { it.toString() }.toTypedArray())
-                .putExtra(LaunchArgs.EXTRA_HUD, options.hud)
-                .putExtra(LaunchArgs.EXTRA_TOUCH_CONTROLS, options.touchControls),
-        )
-    }
-
-    private fun toggle(text: String, checked: Boolean, onChange: (Boolean) -> Unit) = CheckBox(this).apply {
-        this.text = text
-        isChecked = checked
-        setPadding(0, 0, 12.dp, 0)
-        setOnCheckedChangeListener { _, value -> onChange(value) }
     }
 
     private fun refreshStorageState() {
-        val granted = Environment.isExternalStorageManager()
-        storageStatus.text = if (granted) {
-            "All-files access: granted"
-        } else {
-            "All-files access: not granted. Games live on shared storage, so the launcher needs it."
-        }
-        grantButton.visibility = if (granted) View.GONE else View.VISIBLE
+        library.setAccessGranted(Environment.isExternalStorageManager())
     }
 
-    private fun openAllFilesAccessSettings() {
+    override fun grantAllFilesAccess() {
         val appScoped = Intent(
             Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
             Uri.fromParts("package", packageName, null),
@@ -344,24 +305,12 @@ class MainActivity : Activity() {
     }
 
     private fun showMessage(text: String) {
-        message.text = text
+        lastStatus = text
+        library.setStatus(text)
+        if (settingsScreen != null) Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
     }
 
     private companion object {
         const val REQUEST_PICK_GAMES_FOLDER = 1
-        const val COVER_DP = 150
-    }
-
-    private fun label(
-        text: String,
-        sizeSp: Float = 14f,
-        bold: Boolean = false,
-        secondary: Boolean = false,
-    ): TextView = TextView(this).apply {
-        this.text = text
-        textSize = sizeSp
-        if (bold) setTypeface(typeface, Typeface.BOLD)
-        if (secondary) alpha = 0.7f
-        setPadding(0, 4.dp, 0, 4.dp)
     }
 }
