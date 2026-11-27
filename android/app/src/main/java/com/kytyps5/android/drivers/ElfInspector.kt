@@ -48,11 +48,12 @@ object ElfInspector {
 
     private data class Segment(val type: Int, val offset: Long, val vaddr: Long, val fileSize: Long, val align: Long)
 
-    fun inspect(source: ByteBuffer): ElfReport {
+    /** [pageSize]: the device's memory page size; a PT_LOAD aligned below it cannot be mapped. */
+    fun inspect(source: ByteBuffer, pageSize: Long = MIN_PAGE_ALIGN): ElfReport {
         val buf = source.duplicate().order(ByteOrder.LITTLE_ENDIAN)
         header(buf)?.let { return ElfReport(listOf(it), emptyList()) }
         return try {
-            readElf(buf)
+            readElf(buf, pageSize)
         } catch (e: Truncated) {
             ElfReport(listOf(ElfReport.Problem.TRUNCATED), emptyList())
         }
@@ -73,14 +74,14 @@ object ElfInspector {
         }
     }
 
-    private fun readElf(buf: ByteBuffer): ElfReport {
+    private fun readElf(buf: ByteBuffer, pageSize: Long): ElfReport {
         val problems = linkedSetOf<ElfReport.Problem>()
         if (u16(buf, 16) != ET_DYN) problems += ElfReport.Problem.NOT_SHARED_OBJECT
         if (u16(buf, 18) != EM_AARCH64) problems += ElfReport.Problem.NOT_AARCH64
         val segments = segments(buf)
         val loads = segments.filter { it.type == PT_LOAD }
         if (loads.isEmpty()) problems += ElfReport.Problem.NO_LOAD_SEGMENT
-        if (loads.any { it.align < MIN_PAGE_ALIGN }) problems += ElfReport.Problem.PAGE_ALIGNMENT
+        if (loads.any { it.align < pageSize }) problems += ElfReport.Problem.PAGE_ALIGNMENT
         val needed = neededLibraries(buf, segments)
         if (needed.any(::isDesktopLoader)) problems += ElfReport.Problem.DESKTOP_GLIBC
         return ElfReport(problems.toList(), needed)

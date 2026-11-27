@@ -17,7 +17,12 @@ sealed interface DriverValidation {
  * header. Pure (no Android or file access): the library bytes arrive through [readLibrary], and the
  * device's API level through [deviceSdk], so every rule is unit-testable.
  */
-class DriverValidator(private val deviceSdk: Int) {
+class DriverValidator(
+    private val deviceSdk: Int,
+    // Only devices with 16 KiB pages (some Android 15+ builds) need 16 KiB-aligned drivers; most
+    // current devices use 4 KiB pages and load 4 KiB-aligned Turnip builds fine.
+    private val devicePageSize: Long = ElfInspector.MIN_PAGE_ALIGN,
+) {
 
     fun validate(metaJson: String?, entryNames: Set<String>, readLibrary: (String) -> ByteBuffer?): DriverValidation {
         if (metaJson == null) return reject("Not a driver package: there is no ${GpuDriverMeta.FILE_NAME} in the zip.")
@@ -38,7 +43,7 @@ class DriverValidator(private val deviceSdk: Int) {
         if (library.remaining() > MAX_LIBRARY_BYTES) {
             return reject("${meta.libraryName} is ${library.remaining() shr 20} MiB; a driver library larger than ${MAX_LIBRARY_BYTES shr 20} MiB is not accepted.")
         }
-        val report = ElfInspector.inspect(library)
+        val report = ElfInspector.inspect(library, devicePageSize)
         return report.problems.firstOrNull()?.let { reject(messageFor(it, meta.libraryName, report)) }
             ?: DriverValidation.Valid(meta)
     }
@@ -52,7 +57,7 @@ class DriverValidator(private val deviceSdk: Int) {
         ElfReport.Problem.TRUNCATED -> "$library is truncated or corrupt; download the package again."
         ElfReport.Problem.NO_LOAD_SEGMENT -> "$library has no loadable segments, so it cannot be a working driver."
         ElfReport.Problem.PAGE_ALIGNMENT ->
-            "$library is not aligned for 16 KiB pages. Android 15+ devices need drivers linked with max-page-size=16384."
+            "$library is not aligned for 16 KiB pages, which this device uses. Use a driver linked with max-page-size=16384."
         ElfReport.Problem.DESKTOP_GLIBC -> {
             val loader = report.neededLibraries.firstOrNull { it == "libc.so.6" || it.startsWith("ld-") } ?: "libc.so.6"
             "$library is a desktop Linux (glibc) driver: it depends on $loader, which Android does not have. Use an Android (bionic) build."

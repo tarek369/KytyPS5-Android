@@ -73,6 +73,12 @@ class DriverValidatorTest {
     }
 
     @Test
+    fun acceptsFourKibAlignmentOnFourKibDevice() {
+        val fourKib = DriverValidator(deviceSdk = 34, devicePageSize = 0x1000)
+        assertTrue(run(SyntheticElf.build(loadAlign = 0x1000), validator = fourKib) is DriverValidation.Valid)
+    }
+
+    @Test
     fun acceptsLargerAlignment() {
         assertTrue(run(SyntheticElf.build(loadAlign = 0x10000)) is DriverValidation.Valid)
     }

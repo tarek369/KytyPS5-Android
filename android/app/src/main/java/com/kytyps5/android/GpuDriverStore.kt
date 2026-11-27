@@ -1,6 +1,8 @@
 package com.kytyps5.android
 
 import android.os.Build
+import android.system.Os
+import android.system.OsConstants
 import com.kytyps5.android.drivers.DriverValidation
 import com.kytyps5.android.drivers.DriverValidator
 import java.io.File
@@ -76,8 +78,12 @@ sealed interface DriverImportResult {
  * Imported drivers live in app-private storage (files/gpu_drivers/<id>/): the dynamic linker
  * refuses to load libraries from shared storage, so a driver must be copied in, never referenced.
  */
-class GpuDriverStore(filesDir: File, deviceSdk: Int = Build.VERSION.SDK_INT) {
-    private val validator = DriverValidator(deviceSdk)
+class GpuDriverStore(
+    filesDir: File,
+    deviceSdk: Int = Build.VERSION.SDK_INT,
+    devicePageSize: Long = Os.sysconf(OsConstants._SC_PAGESIZE),
+) {
+    private val validator = DriverValidator(deviceSdk, devicePageSize)
     val root: File = File(filesDir, DIRECTORY_NAME)
 
     fun list(): List<GpuDriver> =

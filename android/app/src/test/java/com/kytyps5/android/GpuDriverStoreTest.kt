@@ -27,7 +27,7 @@ class GpuDriverStoreTest {
     @Before
     fun setUp() {
         filesDir = Files.createTempDirectory("gpu-driver-test").toFile()
-        store = GpuDriverStore(filesDir, deviceSdk = 34)
+        store = GpuDriverStore(filesDir, deviceSdk = 34, devicePageSize = 0x4000)
     }
 
     @After
