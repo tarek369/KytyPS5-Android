@@ -38,6 +38,7 @@ public:
 		u64_type   = builder.Type(spv::OpTypeInt, 64u, 0u);
 		float_type = builder.Type(spv::OpTypeFloat, 32u);
 		vec4_type  = builder.Type(spv::OpTypeVector, float_type, 4u);
+		uvec4_type = builder.Type(spv::OpTypeVector, uint_type, 4u);
 		uvec2_type = builder.Type(spv::OpTypeVector, uint_type, 2u);
 		bool_type  = builder.Type(spv::OpTypeBool);
 	}
@@ -64,7 +65,8 @@ public:
 			}
 		}
 		for (const auto& [field, variable]: parameters) {
-			Store(variable, LoadVec4(field->kind, field->index));
+			Store(variable, IsRawParameter(*field) ? LoadUvec4(*field)
+			                                       : LoadVec4(field->kind, field->index));
 		}
 		builder.AddFunction(spv::OpReturn);
 		builder.AddFunction(spv::OpFunctionEnd);
@@ -142,7 +144,8 @@ private:
 				continue;
 			}
 			EXIT_IF(WritesLayerMirror(stage) && field.location == stage.layer_viewport_location);
-			const auto variable = Interface(spv::StorageClassOutput, vec4_type, "out_param");
+			const auto type     = IsRawParameter(field) ? uvec4_type : vec4_type;
+			const auto variable = Interface(spv::StorageClassOutput, type, "out_param");
 			Location(variable, field.location);
 			parameters.emplace_back(&field, variable);
 		}
@@ -285,6 +288,20 @@ private:
 		              components[2], components[3]);
 	}
 
+	[[nodiscard]] bool IsRawParameter(const MeshEmulationField& field) const {
+		return field.location < 32u && (stage.raw_parameter_mask & (1u << field.location)) != 0u;
+	}
+
+	// A raw parameter keeps the record's words unchanged (no float round trip).
+	uint32_t LoadUvec4(const MeshEmulationField& field) {
+		std::array<uint32_t, 4> components {};
+		for (uint32_t component = 0; component < 4; component++) {
+			components[component] = LoadWord(field.offset + component);
+		}
+		return Result(spv::OpCompositeConstruct, uvec4_type, components[0], components[1],
+		              components[2], components[3]);
+	}
+
 	// Planes inside the declared count that the mesh stage does not export read as 0.
 	void StoreDistances(StageOutputKind kind, uint32_t member, uint32_t count) {
 		for (uint32_t plane = 0; plane < count; plane++) {
@@ -352,6 +369,7 @@ private:
 	uint32_t u64_type             = 0;
 	uint32_t float_type           = 0;
 	uint32_t vec4_type            = 0;
+	uint32_t uvec4_type           = 0;
 	uint32_t uvec2_type           = 0;
 	uint32_t bool_type            = 0;
 	uint32_t glsl_std450          = 0;

@@ -24,6 +24,9 @@ struct MeshVertexPullStage {
 	// KYTY_MESH_POS_COUNT=1: count non-finite / huge / tiny-w positions (out-of-range counter
 	// words 1..3, logged by MeshEmulationRing). Off: no per-vertex position tests at all.
 	bool count_positions = false;
+	// Parameter locations the pixel shader reads as integer varyings (PixelRawParameterMask):
+	// they are written as uvec4 holding the record's words, so the interface types match.
+	uint32_t raw_parameter_mask = 0;
 };
 
 [[nodiscard]] std::vector<uint32_t> BuildMeshVertexPullShader(const MeshVertexPullStage& stage);

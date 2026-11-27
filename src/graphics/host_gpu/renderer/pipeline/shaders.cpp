@@ -20,6 +20,7 @@
 #include "graphics/shader/barycentricGeometryShader.h"
 #include "graphics/shader/meshVertexPullShader.h"
 #include "graphics/shader/recompiler/BufferFormat.h"
+#include "graphics/shader/recompiler/backend/spirv/SpirvEmitter.h"
 #include "graphics/shader/recompiler/ir/ShaderIR.h"
 #include "graphics/shader/rectListShader.h"
 #include "graphics/shader/shader.h"
@@ -407,6 +408,13 @@ void CreatePipelineInternal(GraphicContext& graphics, PipelineCache::Pipeline& p
 		}();
 		mesh_vertex_pull = MeshVertexPullStage {
 		    .layout = &*mesh_layout, .sanitize_positions = sanitize, .count_positions = count};
+		// The pixel shader reads flat and per-vertex-only parameters as integer varyings (it
+		// computes the same mask); with emulated barycentrics a geometry stage moves floats.
+		if (ps_active && ps_input_info->stage.program != nullptr &&
+		    !ps_input_info->stage.program->info.barycentric_emulation.enabled) {
+			mesh_vertex_pull->raw_parameter_mask = ShaderRecompiler::Spirv::PixelRawParameterMask(
+			    *ps_input_info, ps_input_info->stage.program->info.inputs);
+		}
 		const auto& features = graphics.optional_features;
 		if (!features.fragment_shader_barycentric && features.geometry_varying_locations != 0) {
 			// The same location vertex shaders mirror layer/viewport into for that stage.
