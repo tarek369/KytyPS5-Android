@@ -504,10 +504,13 @@ private:
 	static constexpr uint64_t PageBits    = 14;
 	static constexpr uint64_t PageMask    = (uint64_t {1} << PageBits) - 1u;
 	static constexpr uint64_t BucketPages = uint64_t {1} << 16u;
-	static constexpr uint64_t BucketCount =
-	    ((kExtendedMemoryBase + kExtendedMemorySize) >> PageBits) / BucketPages;
-	static_assert(((kExtendedMemoryBase + kExtendedMemorySize) & ((BucketPages << PageBits) - 1u)) == 0,
-	              "the page table must cover whole buckets up to the end of extended memory");
+	// Covers extended memory and, on ARM64, the whole 39-bit host VA that folded guest addresses
+	// land in; buckets are allocated on first use, so only the pointer array is paid up front.
+	static constexpr uint64_t TableEnd =
+	    std::max(kExtendedMemoryBase + kExtendedMemorySize, Kernel::AddressFold::kFoldSize);
+	static constexpr uint64_t BucketCount = (TableEnd >> PageBits) / BucketPages;
+	static_assert((TableEnd & ((BucketPages << PageBits) - 1u)) == 0,
+	              "the page table must cover whole buckets");
 	static_assert(BucketCount != 0);
 
 	// Zero for an unbacked page, otherwise the backing page index plus one.
