@@ -27,7 +27,7 @@ class GpuDriverStoreTest {
     @Before
     fun setUp() {
         filesDir = Files.createTempDirectory("gpu-driver-test").toFile()
-        store = GpuDriverStore(filesDir)
+        store = GpuDriverStore(filesDir, deviceSdk = 34)
     }
 
     @After
@@ -35,12 +35,14 @@ class GpuDriverStoreTest {
         filesDir.deleteRecursively()
     }
 
-    private fun zip(vararg entries: Pair<String, String>): java.io.InputStream {
+    private val ELF = SyntheticElf.build()
+
+    private fun zip(vararg entries: Pair<String, Any>): java.io.InputStream {
         val bytes = ByteArrayOutputStream()
         ZipOutputStream(bytes).use { out ->
             entries.forEach { (name, content) ->
                 out.putNextEntry(ZipEntry(name))
-                out.write(content.toByteArray())
+                out.write(if (content is ByteArray) content else content.toString().toByteArray())
                 out.closeEntry()
             }
         }
@@ -65,7 +67,7 @@ class GpuDriverStoreTest {
 
     @Test
     fun importsAndListsPackage() {
-        val result = store.import(zip("meta.json" to turnipMeta, "libvulkan_freedreno.so" to "ELF"))
+        val result = store.import(zip("meta.json" to turnipMeta, "libvulkan_freedreno.so" to ELF))
         val driver = (result as DriverImportResult.Imported).driver
         assertEquals("mainline-turnip-v32-vulkan-1-4-335", driver.id)
         assertTrue(File(driver.directory, "libvulkan_freedreno.so").isFile)
@@ -76,7 +78,7 @@ class GpuDriverStoreTest {
     @Test
     fun flattensNestedEntriesAndIgnoresTraversal() {
         val result = store.import(
-            zip("pkg/meta.json" to turnipMeta, "pkg/libvulkan_freedreno.so" to "ELF", "../../escape.so" to "x"),
+            zip("pkg/meta.json" to turnipMeta, "pkg/libvulkan_freedreno.so" to ELF, "../../escape.so" to "x"),
         )
         val driver = (result as DriverImportResult.Imported).driver
         assertFalse(File(filesDir, "escape.so").exists())
@@ -86,13 +88,13 @@ class GpuDriverStoreTest {
     @Test
     fun failsWithoutLibraryOrMeta() {
         assertTrue(store.import(zip("meta.json" to turnipMeta)) is DriverImportResult.Failure)
-        assertTrue(store.import(zip("libvulkan_freedreno.so" to "ELF")) is DriverImportResult.Failure)
+        assertTrue(store.import(zip("libvulkan_freedreno.so" to ELF)) is DriverImportResult.Failure)
         assertTrue(store.list().isEmpty())
     }
 
     @Test
     fun deleteRemovesOnlySafeIds() {
-        val driver = (store.import(zip("meta.json" to turnipMeta, "libvulkan_freedreno.so" to "ELF"))
+        val driver = (store.import(zip("meta.json" to turnipMeta, "libvulkan_freedreno.so" to ELF))
             as DriverImportResult.Imported).driver
         assertFalse(store.delete("../"))
         assertTrue(store.delete(driver.id))

@@ -1,8 +1,14 @@
 package com.kytyps5.android
 
+import android.os.Build
+import com.kytyps5.android.drivers.DriverValidation
+import com.kytyps5.android.drivers.DriverValidator
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.util.zip.ZipInputStream
 import org.json.JSONException
 import org.json.JSONObject
@@ -30,6 +36,8 @@ data class GpuDriverMeta(
     val description: String,
     val author: String,
     val libraryName: String,
+    /** Lowest Android API level the package supports (meta.json "minApi"); 0 when absent. */
+    val minApi: Int = 0,
 ) {
     companion object {
         const val FILE_NAME = "meta.json"
@@ -49,6 +57,7 @@ data class GpuDriverMeta(
                 description = obj.stringOr("description"),
                 author = obj.stringOr("author"),
                 libraryName = library,
+                minApi = obj.optInt("minApi", 0),
             )
         }
 
@@ -67,7 +76,8 @@ sealed interface DriverImportResult {
  * Imported drivers live in app-private storage (files/gpu_drivers/<id>/): the dynamic linker
  * refuses to load libraries from shared storage, so a driver must be copied in, never referenced.
  */
-class GpuDriverStore(filesDir: File) {
+class GpuDriverStore(filesDir: File, deviceSdk: Int = Build.VERSION.SDK_INT) {
+    private val validator = DriverValidator(deviceSdk)
     val root: File = File(filesDir, DIRECTORY_NAME)
 
     fun list(): List<GpuDriver> =
@@ -99,13 +109,14 @@ class GpuDriverStore(filesDir: File) {
 
     private fun install(staging: File): DriverImportResult {
         val metaFile = File(staging, GpuDriverMeta.FILE_NAME)
-        if (!metaFile.isFile) {
-            return DriverImportResult.Failure("Not a driver package: no ${GpuDriverMeta.FILE_NAME} in the zip.")
-        }
-        val meta = GpuDriverMeta.parse(metaFile.readText())
-            ?: return DriverImportResult.Failure("${GpuDriverMeta.FILE_NAME} has no valid libraryName.")
-        if (!File(staging, meta.libraryName).isFile) {
-            return DriverImportResult.Failure("The zip does not contain ${meta.libraryName}.")
+        val validation = validator.validate(
+            metaJson = metaFile.takeIf { it.isFile }?.readText(),
+            entryNames = staging.list()?.toSet().orEmpty(),
+            readLibrary = { name -> File(staging, name).takeIf { it.isFile }?.let(::mapReadOnly) },
+        )
+        val meta = when (validation) {
+            is DriverValidation.Rejected -> return DriverImportResult.Failure(validation.message)
+            is DriverValidation.Valid -> validation.meta
         }
         val id = idFor(meta)
         val target = File(root, id)
@@ -116,6 +127,9 @@ class GpuDriverStore(filesDir: File) {
         return load(target)?.let { DriverImportResult.Imported(it) }
             ?: DriverImportResult.Failure("Imported driver could not be read back.")
     }
+
+    private fun mapReadOnly(file: File): ByteBuffer =
+        RandomAccessFile(file, "r").use { it.channel.map(FileChannel.MapMode.READ_ONLY, 0, it.length()) }
 
     private fun unzip(zip: InputStream, into: File) {
         if (!into.mkdirs()) throw IOException("cannot create ${into.path}")
@@ -132,7 +146,7 @@ class GpuDriverStore(filesDir: File) {
                         val read = stream.read(buffer)
                         if (read < 0) break
                         total += read
-                        if (total > MAX_PACKAGE_BYTES) throw IOException("package is larger than ${MAX_PACKAGE_BYTES shr 20} MiB")
+                        if (total > MAX_PACKAGE_BYTES) throw IOException("the package is larger than ${MAX_PACKAGE_BYTES shr 20} MiB, which is more than any driver needs")
                         out.write(buffer, 0, read)
                     }
                 }
