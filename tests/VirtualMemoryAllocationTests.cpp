@@ -689,12 +689,13 @@ void ParkBackingMap(uintptr_t, size_t) {
 	g_continue_backing_map->acquire();
 }
 
-// Runs work on a thread while a flexible map is parked inside its state change, holding the state
-// lock exclusively, and returns whether the work finished within the wait. The work gets the
-// parked map's address; the parked map is unmapped before returning.
-template <typename Work>
-bool RunDuringParkedMap(const char* test, std::chrono::milliseconds wait, Work&& work) {
+void TestBackingReadsSkipMappingLock() {
 	using namespace Libs::LibKernel::Memory;
+	const char*        test     = "BackingReadsSkipMappingLock";
+	constexpr uint64_t original = 0x123456789abcdef0ull;
+	const auto         base =
+	    MapNamedFlexible(test, SceKernelPageSize, SceKernelProtCpuRw, "backing_reads_skip_lock");
+	std::memcpy(reinterpret_cast<void*>(base), &original, sizeof(original));
 	std::binary_semaphore entered {0};
 	std::binary_semaphore resume {0};
 	g_backing_map_entered  = &entered;
@@ -704,41 +705,29 @@ bool RunDuringParkedMap(const char* test, std::chrono::milliseconds wait, Work&&
 	int         map_result = OK;
 	std::thread mapper([&] {
 		map_result = KernelMapNamedFlexibleMemory(&mapped, SceKernelPageSize, SceKernelProtCpuRw, 0,
-		                                          "parked_map");
+		                                          "backing_map_in_progress");
 	});
-	const bool            parked = entered.try_acquire_for(std::chrono::seconds(5));
-	std::binary_semaphore done {0};
-	std::thread           worker([&] {
-		work(reinterpret_cast<uint64_t>(mapped));
-		done.release();
-	});
-	const bool finished = done.try_acquire_for(wait);
-	TestBeforeNextBackingMap(nullptr);
-	resume.release();
-	worker.join();
-	mapper.join();
-	CheckOk(test, map_result, "KernelMapNamedFlexibleMemory(parked)");
-	CheckOk(test, KernelMunmap(reinterpret_cast<uint64_t>(mapped), SceKernelPageSize),
-	        "KernelMunmap(parked)");
-	Check(test, parked, "the map did not park inside its state change");
-	return finished;
-}
-
-void TestBackingReadsSkipMappingLock() {
-	using namespace Libs::LibKernel::Memory;
-	const char*        test     = "BackingReadsSkipMappingLock";
-	constexpr uint64_t original = 0x123456789abcdef0ull;
-	const auto         base =
-	    MapNamedFlexible(test, SceKernelPageSize, SceKernelProtCpuRw, "backing_reads_skip_lock");
-	std::memcpy(reinterpret_cast<void*>(base), &original, sizeof(original));
+	const bool              mapper_parked = entered.try_acquire_for(std::chrono::seconds(5));
 	std::array<uint64_t, 3> values {};
 	std::array<bool, 3>     results {};
-	const bool unblocked = RunDuringParkedMap(test, std::chrono::seconds(5), [&](uint64_t) {
+	std::binary_semaphore   done {0};
+	std::thread             reader([&] {
 		results[0] = TryReadBacking(base, &values[0], sizeof(values[0]));
 		results[1] = TryReadSparseBacking(base, &values[1], sizeof(values[1]));
 		results[2] = CopySparseMemory(base, &values[2], sizeof(values[2]));
+		done.release();
 	});
+	// The reads run while the mapping holds the address-space lock exclusively.
+	const bool unblocked = done.try_acquire_for(std::chrono::seconds(5));
+	TestBeforeNextBackingMap(nullptr);
+	resume.release();
+	reader.join();
+	mapper.join();
+	CheckOk(test, map_result, "KernelMapNamedFlexibleMemory(in progress)");
+	CheckOk(test, KernelMunmap(reinterpret_cast<uint64_t>(mapped), SceKernelPageSize),
+	        "KernelMunmap(in progress)");
 	CheckOk(test, KernelMunmap(base, SceKernelPageSize), "KernelMunmap");
+	Check(test, mapper_parked, "mapping did not reach the backing map");
 	Check(test, unblocked, "dense backing reads waited for a mapping in progress");
 	Check(test,
 	      results == std::array {true, true, true} &&
@@ -747,91 +736,6 @@ void TestBackingReadsSkipMappingLock() {
 	std::printf("[host]    %-48s ok\n", test);
 }
 
-<<<<<<< HEAD
-=======
-void ParkGpuUnmap(bool, uint64_t, size_t) {
-	g_parked_entered->release();
-	g_continue_parked->acquire();
-}
-
-void TestQueriesSkipOperationLock() {
-	using namespace Libs::LibKernel::Memory;
-	const char* test = "QueriesSkipOperationLock";
-	const auto  base = MapNamedFlexible(test, SceKernelPageSize * 2, SceKernelProtCpuRw,
-	                                    "queries_skip_operation_lock");
-	std::binary_semaphore entered {0};
-	std::binary_semaphore resume {0};
-	g_parked_entered  = &entered;
-	g_continue_parked = &resume;
-	TestSetGpuRangeCallback(ParkGpuUnmap);
-	int         unmap_result = OK;
-	std::thread unmapper(
-	    [&] { unmap_result = KernelMunmap(base + SceKernelPageSize, SceKernelPageSize); });
-	const bool            unmapper_parked = entered.try_acquire_for(std::chrono::seconds(5));
-	VirtualQueryInfo      info {};
-	int                   prot     = 0;
-	size_t                flexible = 0;
-	std::array<int, 3>    results {};
-	std::binary_semaphore done {0};
-	std::thread           query([&] {
-		results[0] = KernelVirtualQuery(reinterpret_cast<void*>(base), 0, &info, sizeof(info));
-		results[1] = KernelQueryMemoryProtection(reinterpret_cast<void*>(base), nullptr, nullptr,
-		                                         &prot);
-		results[2] = KernelAvailableFlexibleMemorySize(&flexible);
-		done.release();
-	});
-	// The queries run while the unmap holds the operation lock in its GPU unmap.
-	const bool unblocked = done.try_acquire_for(std::chrono::seconds(5));
-	resume.release();
-	query.join();
-	unmapper.join();
-	TestSetGpuRangeCallback(nullptr);
-	CheckOk(test, unmap_result, "KernelMunmap(parked)");
-	CheckOk(test, KernelMunmap(base, SceKernelPageSize), "KernelMunmap");
-	Check(test, unmapper_parked, "munmap did not reach its GPU unmap");
-	Check(test, unblocked, "memory queries waited for an operation unmapping from the GPU");
-	Check(test,
-	      results == std::array {OK, OK, OK} && info.start == base && info.is_flexible == 1 &&
-	          prot == SceKernelProtCpuRw,
-	      "memory queries returned wrong results during an unmap");
-	std::printf("[host]    %-48s ok\n", test);
-}
-
-void TestQueriesWaitForStateChanges() {
-	using namespace Libs::LibKernel::Memory;
-	const char*      test         = "QueriesWaitForStateChanges";
-	uint64_t         mapped       = 0;
-	VirtualQueryInfo info {};
-	int              query_result = OK;
-	// The query sees all of the parked mapping or none of it.
-	const bool finished =
-	    RunDuringParkedMap(test, std::chrono::milliseconds(100), [&](uint64_t address) {
-		    mapped       = address;
-		    query_result = KernelVirtualQuery(reinterpret_cast<void*>(address), 0, &info,
-		                                      sizeof(info));
-	    });
-	Check(test, !finished, "a query ran inside a state change");
-	Check(test, query_result == OK && info.start == mapped && info.is_flexible == 1,
-	      "a query waiting for a mapping did not see it");
-	std::printf("[host]    %-48s ok\n", test);
-}
-
-void TestClampRangeSkipsStateLock() {
-	using namespace Libs::LibKernel::Memory;
-	const char* test = "ClampRangeSkipsStateLock";
-	const auto  base =
-	    MapNamedFlexible(test, 2 * SceKernelPageSize, SceKernelProtCpuRw, "clamp_range_unlocked");
-	uint64_t   clamped   = 0;
-	const bool unblocked = RunDuringParkedMap(test, std::chrono::seconds(5), [&](uint64_t) {
-		clamped = ClampRangeSize(base + 0x100, 2 * SceKernelPageSize - 0x200);
-	});
-	CheckOk(test, KernelMunmap(base, 2 * SceKernelPageSize), "KernelMunmap");
-	Check(test, unblocked, "clamping a backed range waited for a state change");
-	Check(test, clamped == 2 * SceKernelPageSize - 0x200, "a backed range was clamped");
-	std::printf("[host]    %-48s ok\n", test);
-}
-
->>>>>>> 3bd22044 (kernel: clamp fully backed buffer ranges without the state lock)
 void TestTrackerProtectSharesBackingReads() {
 	using namespace Libs::LibKernel::Memory;
 	const char* test = "TrackerProtectSharesBackingReads";
@@ -5175,7 +5079,6 @@ int main(int argc, char** argv) {
 		RunTest(TestConcurrentBackingReads);
 		RunTest(TestBackingReadsSkipMappingLock);
 		RunTest(TestTrackerProtectSharesBackingReads);
-		RunTest(TestClampRangeSkipsStateLock);
 		RunTest(TestSparseBackingReadPreservesResidency);
 		RunTest(TestCopySparseMemoryMappings);
 		RunTest(TestSparseReadDuringDirectCommit);
@@ -5236,7 +5139,6 @@ int main(int argc, char** argv) {
 	RunTest(TestConcurrentBackingReads);
 	RunTest(TestBackingReadsSkipMappingLock);
 	RunTest(TestTrackerProtectSharesBackingReads);
-	RunTest(TestClampRangeSkipsStateLock);
 	RunTest(TestGuestAddressSpaceHasNoFixedFallback);
 	RunTest(TestGuestFreeRangeSearchDoesNotUnderflow);
 	RunTest(TestFlexibleMemoryCapacityIsBootFixed);
