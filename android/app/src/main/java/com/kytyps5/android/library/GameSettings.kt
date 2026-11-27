@@ -85,7 +85,7 @@ object EnvVars {
             when {
                 eq <= 0 -> errors += "Line ${index + 1}: expected KEY=VALUE"
                 !KEY.matches(key) -> errors += "Line ${index + 1}: invalid name \"$key\""
-                key.uppercase() in BLOCKED || key.uppercase().startsWith(BLOCKED_PREFIX) -> errors += "Line ${index + 1}: $key cannot be changed"
+                isBlocked(key) -> errors += "Line ${index + 1}: $key cannot be changed"
                 else -> {
                     vars.remove(key)
                     vars[key] = EnvVar(key, value)
@@ -94,6 +94,8 @@ object EnvVars {
         }
         return Parsed(vars.values.toList(), errors)
     }
+
+    fun isBlocked(key: String): Boolean = key.uppercase() in BLOCKED || key.uppercase().startsWith(BLOCKED_PREFIX)
 
     fun format(vars: List<EnvVar>): String = vars.joinToString("\n")
 

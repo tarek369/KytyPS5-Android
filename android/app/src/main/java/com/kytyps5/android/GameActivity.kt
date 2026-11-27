@@ -5,6 +5,8 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import com.kytyps5.android.diagnostics.CrashSentinel
+import com.kytyps5.android.diagnostics.GraphicsInitSignal
 import com.kytyps5.android.presets.GamePresets
 import com.kytyps5.android.presets.PresetLaunchArgs
 import org.libsdl.app.SDLActivity
@@ -47,6 +49,7 @@ class GameActivity : SDLActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Before super.onCreate: SDL loads the emulator (and Mesa reads TU_DEBUG etc.) from there on.
+        GraphicsInitSignal.install(CrashSentinel(filesDir))
         GameEnvironment.apply(intent?.getStringArrayExtra(LaunchArgs.EXTRA_ENV))
         // Also before super.onCreate: the game's config presets must be in place when it boots.
         // The path comes from the launch args too, so adb launches (tools/kyrun.sh) get them as well.
@@ -87,6 +90,7 @@ class GameActivity : SDLActivity() {
     /** SDL_SetWindowTitle lands here; the emulator puts its frame counter and FPS in the title. */
     override fun onTitleChanged(title: CharSequence?, color: Int) {
         super.onTitleChanged(title, color)
+        GraphicsInitSignal.onFrameTitle(title)
         overlays?.onTitle(title)
     }
 

@@ -62,6 +62,13 @@ class LauncherSettings(context: Context) {
             prefs.edit().putBoolean(KEY_GPU_TURBO, value).apply()
         }
 
+    /** Raw "debug switches" text (KEY=VALUE per line), applied to every game start; see DebugSwitches. */
+    var debugSwitches: String
+        get() = prefs.getString(KEY_DEBUG_SWITCHES, "") ?: ""
+        set(value) {
+            prefs.edit().putString(KEY_DEBUG_SWITCHES, value).apply()
+        }
+
     fun gameSettings(gamePath: String): GameSettings =
         GameSettings.fromJson(prefs.getString(KEY_GAME_SETTINGS_PREFIX + gamePath, null))
 
@@ -77,6 +84,16 @@ class LauncherSettings(context: Context) {
     fun setGameGpuDriverOverride(gamePath: String, driverId: String?) {
         val key = KEY_GPU_DRIVER_GAME_PREFIX + gamePath
         prefs.edit().apply { if (driverId == null) remove(key) else putString(key, driverId) }.apply()
+    }
+
+    /** Resets every global or per-game choice of [driverId] to the system driver (after it kept crashing). */
+    fun clearDriverReferences(driverId: String) {
+        val editor = prefs.edit()
+        if (gpuDriverId == driverId) editor.putString(KEY_GPU_DRIVER, SYSTEM_DRIVER)
+        prefs.all
+            .filter { (key, value) -> key.startsWith(KEY_GPU_DRIVER_GAME_PREFIX) && value == driverId }
+            .keys.forEach { editor.remove(it) }
+        editor.apply()
     }
 
     /** Ids of the shipped config presets (GamePresets) turned on for a title; none by default (opt-in). */
@@ -103,6 +120,7 @@ class LauncherSettings(context: Context) {
         private const val KEY_HUD = "hud_enabled"
         private const val KEY_TOUCH_CONTROLS = "touch_controls_enabled"
         private const val KEY_GPU_TURBO = "gpu_turbo"
+        private const val KEY_DEBUG_SWITCHES = "debug_switches"
         private const val KEY_GAME_SETTINGS_PREFIX = "game_settings:"
         private const val KEY_GAME_PRESETS_PREFIX = "game_presets:"
     }

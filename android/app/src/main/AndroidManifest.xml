@@ -39,6 +39,13 @@
             android:launchMode="singleTop"
             android:resizeableActivity="true" />
 
+        <!-- Serves the exported game log to the share sheet (read-only, one file). -->
+        <provider
+            android:name=".diagnostics.LogShareProvider"
+            android:authorities="${applicationId}.logshare"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
     </application>
 
 </manifest>
