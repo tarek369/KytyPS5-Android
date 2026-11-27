@@ -2393,10 +2393,16 @@ bool TextureCache::EvictForAllocation(ImageId keep) {
 	uint64_t             bytes      = 0;
 	uint64_t             downloaded = 0;
 	m_lru_cache.ForEachItemBelow(m_gc_tick - 2, [&](ImageId id) {
-		const auto* image = m_slot_images.try_get(id);
+		auto* image = m_slot_images.try_get(id);
 		if (image == nullptr || !image->registered || image->depth_id || id == keep ||
 		    image->binding.is_bound || image->binding.is_target) {
 			return false;
+		}
+		if (image->IsGpuModified() && image->IsMaybeCpuDirty()) {
+			// A CPU write to a page the image shares leaves it maybe-dirty, which SafeToDownload
+			// treats as dirty: resolve the state like RefreshImage, or the GPU data is dropped.
+			TrackImage(id);
+			(void)image->ResolveMaybeCpuHash(image->HashGuestEdges());
 		}
 		if (image->IsGpuModified() && image->SafeToDownload()) {
 			// Keep each pass within the reusable download buffer.
@@ -2425,7 +2431,11 @@ bool TextureCache::EvictForAllocation(ImageId keep) {
 	if (freed == 0) {
 		return false;
 	}
+	// A download publishes its data to guest memory in a priority operation that runs after the
+	// GPU tick completes; the retry must not find the freed range and upload stale guest bytes.
+	const auto tick = m_scheduler.CurrentTick();
 	m_scheduler.Finish();
+	m_scheduler.WaitPriorityOperations(tick);
 	return true;
 }
 
