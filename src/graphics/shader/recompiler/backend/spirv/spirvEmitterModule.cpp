@@ -3,6 +3,7 @@
 #include "common/logging/log.h"
 #include "graphics/shader/halfRateTiles.h"
 #include "graphics/shader/loopGuard.h"
+#include "graphics/shader/recompiler/backend/spirv/SpirvEmitter.h"
 
 #include <algorithm>
 #include <bit>
@@ -670,7 +671,7 @@ void DefineInputs(EmitterState& state) {
 	// The emulated geometry stage forwards parameters as floats, so it keeps no raw varyings.
 	const uint32_t raw_parameters =
 	    state.program.stage == ShaderType::Pixel && !emulated
-	        ? PixelRawParameterMask(*state.input_info.pixel, state.program.info.inputs)
+	        ? Spirv::PixelRawParameterMask(*state.input_info.pixel, state.program.info.inputs)
 	        : 0u;
 	for (auto& input: state.inputs) {
 		if (state.program.stage == ShaderType::Pixel &&
