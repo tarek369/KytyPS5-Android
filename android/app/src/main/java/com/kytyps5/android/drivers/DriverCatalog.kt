@@ -6,18 +6,47 @@ import java.io.IOException
 import org.json.JSONException
 import org.json.JSONObject
 
-/** A GitHub repository publishing AdrenoTools driver packages as release assets. */
-data class DriverRepo(val owner: String, val name: String, val label: String) {
+/**
+ * A GitHub repository publishing AdrenoTools driver packages as release assets. [useTag] shows the
+ * release tag instead of its title (repos whose titles are all alike), [assetSuffix] keeps only the
+ * driver packages of repos that also publish other files, [mali] marks PanVK sources for Mali GPUs.
+ */
+data class DriverRepo(
+    val owner: String,
+    val name: String,
+    val label: String,
+    val mali: Boolean = false,
+    val useTag: Boolean = false,
+    val assetSuffix: String = ".zip",
+) {
     val slug: String get() = "$owner/$name"
 
     companion object {
-        /** Curated sources (research/frontends.md); all ship meta.json-style AdrenoTools zips. */
+        /**
+         * Curated sources. The list merges ours (research/frontends.md) with the sources CapyPS5
+         * (github.com/Ghael-V/CapyPS5, GPL-2.0) offers; all ship AdrenoTools-style zips.
+         */
         val CURATED = listOf(
-            DriverRepo("K11MCH1", "AdrenoToolsDrivers", "K11MCH1 (Turnip R-series, Qualcomm)"),
+            DriverRepo("K11MCH1", "AdrenoToolsDrivers", "K11MCH1 / KIMCHI (Turnip R-series, Qualcomm)", useTag = true),
             DriverRepo("whitebelyash", "AdrenoToolsDrivers", "whitebelyash (Mainline Turnip)"),
+            DriverRepo("whitebelyash", "freedreno_turnip-CI", "whitebelyash (Turnip CI builds)"),
             DriverRepo("StevenMXZ", "Adreno-Tools-Drivers", "StevenMXZ (Turnip Gen8, Qualcomm)"),
             DriverRepo("MrPurple666", "purple-turnip", "MrPurple666 (Purple Turnip)"),
+            DriverRepo("Ghael-V", "Turnip-Lemon-Ade", "Lemon-Ade (Turnip)"),
+            DriverRepo("crueter", "GameHub-8Elite-Drivers", "crueter (Adreno 8xx, GameHub)"),
+            DriverRepo("Weab-chan", "freedreno_turnip-CI", "Weab-Chan (Freedreno Turnip CI)"),
+            DriverRepo("Balemuni", "Balemunis-Aurora", "Balemuni (Apex Turnip)"),
+            DriverRepo("zenithblue-oss", "panvk-kbase-android", "PanVK G615 (Mali, Android 15+)", mali = true, assetSuffix = ".adpkg.zip"),
+            DriverRepo("wonderkast02", "panvk-g720-kbase-csf", "PanVK G720 (Mali, Android 15+)", mali = true),
+            DriverRepo("LukeValen", "panvk-mali-g52", "PanVK G52 (Mali, Android 9+)", mali = true),
         )
+
+        /** Snapdragon devices get the Turnip builds (Adreno), everything else the PanVK ones (Mali). */
+        fun forDevice(qualcomm: Boolean): List<DriverRepo> = CURATED.filter { it.mali != qualcomm }
+
+        /** True for Qualcomm SoCs, judged from the build's SoC/hardware/board strings. */
+        fun isQualcomm(vararg buildStrings: String?): Boolean =
+            buildStrings.filterNotNull().any { it.contains("qcom", true) || it.contains("qti", true) || it.contains("qualcomm", true) }
     }
 }
 
@@ -102,29 +131,29 @@ class DriverCatalog(
         val cached = cache.read(repo)
         val now = clock()
         if (cached != null && !forceRefresh && now - cached.fetchedAtMs in 0 until ttlMs) {
-            return CatalogResult.Releases(GitHubReleases.parse(cached.body), fromCache = true, note = null)
+            return CatalogResult.Releases(GitHubReleases.parse(cached.body, repo), fromCache = true, note = null)
         }
         return when (val fetched = source.fetch(repo, cached?.etag)) {
             is FetchResult.Ok -> {
                 if (!GitHubReleases.isReleaseList(fetched.body)) {
-                    return fallback(cached, now, "GitHub returned an unexpected response (captive portal?).")
+                    return fallback(repo, cached, now, "GitHub returned an unexpected response (captive portal?).")
                 }
                 cache.write(repo, CachedReleases(now, fetched.etag, fetched.body))
-                CatalogResult.Releases(GitHubReleases.parse(fetched.body), fromCache = false, note = null)
+                CatalogResult.Releases(GitHubReleases.parse(fetched.body, repo), fromCache = false, note = null)
             }
             FetchResult.NotModified -> {
                 val body = cached?.body ?: return CatalogResult.Failure("GitHub answered 304 without a cached list.")
                 cache.write(repo, CachedReleases(now, cached.etag, body))
-                CatalogResult.Releases(GitHubReleases.parse(body), fromCache = true, note = null)
+                CatalogResult.Releases(GitHubReleases.parse(body, repo), fromCache = true, note = null)
             }
-            is FetchResult.Failed -> fallback(cached, now, fetched.message)
+            is FetchResult.Failed -> fallback(repo, cached, now, fetched.message)
         }
     }
 
-    private fun fallback(cached: CachedReleases?, now: Long, message: String): CatalogResult =
+    private fun fallback(repo: DriverRepo, cached: CachedReleases?, now: Long, message: String): CatalogResult =
         if (cached != null) {
             CatalogResult.Releases(
-                GitHubReleases.parse(cached.body),
+                GitHubReleases.parse(cached.body, repo),
                 fromCache = true,
                 note = "$message Showing the list cached ${ageText(now - cached.fetchedAtMs)} ago.",
             )

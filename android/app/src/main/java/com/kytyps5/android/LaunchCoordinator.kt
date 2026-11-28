@@ -4,6 +4,15 @@ import android.app.Activity
 import android.content.Intent
 import com.kytyps5.android.diagnostics.CrashSentinel
 import com.kytyps5.android.diagnostics.DebugSwitches
+import com.kytyps5.android.diagnostics.LogExport
+import com.kytyps5.android.diagnostics.RunMarker
+import com.kytyps5.android.diagnostics.RunRecord
+import com.kytyps5.android.library.EnvVar
+import com.kytyps5.android.settings.options.DeviceLanguage
+import com.kytyps5.android.settings.options.LaunchContext
+import com.kytyps5.android.settings.options.OptionValues
+import java.io.File
+import java.util.Locale
 import com.kytyps5.android.presets.GamePresets
 
 /** Builds the launch intent for a game from the settings and starts [GameActivity]. */
@@ -14,20 +23,33 @@ class LaunchCoordinator(
     private val presets: GamePresets,
 ) {
     fun launch(game: GameEntry) {
+        val gameSettings = settings.gameSettings(game.path)
         val options = LaunchOptions.resolve(
             globalResolution = settings.resolution,
             globalHud = settings.hudEnabled,
             globalTouch = settings.touchControlsEnabled,
-            game = settings.gameSettings(game.path),
+            game = gameSettings,
             globalRenderScale = settings.renderScale,
             globalGpuTurbo = settings.gpuTurbo,
+            isUnreal = game.isUnreal,
+            unrealScale = OptionValues.unrealScale(settings.options, gameSettings.options),
         )
         val driver = drivers.driverFor(game.path, presets.preferredDriverFor(game))
         armCrashSentinel(driver, game)
+        val effect = OptionValues.launchEffect(
+            settings.options, gameSettings.options,
+            LaunchContext(game.isUnreal, DeviceLanguage.consoleId(Locale.getDefault())),
+        )
         val args = LaunchArgs.forGame(
             game.path, options.resolution, driver?.directory?.absolutePath, options.renderScale, options.gpuTurbo,
+        ) + effect.args
+        val optionEnv = effect.env.map { (key, value) -> EnvVar(key, value) }
+        // Option variables are the weakest layer: debug switches and per-game variables win on a clash.
+        val env = DebugSwitches.merge(
+            DebugSwitches.merge(optionEnv, DebugSwitches.parse(settings.debugSwitches).vars),
+            options.env,
         )
-        val env = DebugSwitches.merge(DebugSwitches.parse(settings.debugSwitches).vars, options.env)
+        beginRun(game, args, env, driver)
         settings.lastPlayedPath = game.path
         activity.startActivity(
             Intent(activity, GameActivity::class.java)
@@ -35,7 +57,20 @@ class LaunchCoordinator(
                 .putExtra(LaunchArgs.EXTRA_GAME_PATH, game.path)
                 .putExtra(LaunchArgs.EXTRA_ENV, env.map { it.toString() }.toTypedArray())
                 .putExtra(LaunchArgs.EXTRA_HUD, options.hud)
-                .putExtra(LaunchArgs.EXTRA_TOUCH_CONTROLS, options.touchControls),
+                .putExtra(LaunchArgs.EXTRA_TOUCH_CONTROLS, options.touchControls)
+                .putExtra(LaunchArgs.EXTRA_CONTROLS_OPACITY, settings.controlsOpacity),
+        )
+    }
+
+    /** Records the run so a crash can be reported at the next launcher start (see [RunMarker]). */
+    private fun beginRun(game: GameEntry, args: Array<String>, env: List<EnvVar>, driver: GpuDriver?) {
+        val log = File(activity.filesDir, LogExport.SOURCE_NAME)
+        RunMarker(activity.filesDir).begin(
+            RunRecord(
+                gamePath = game.path, title = game.title, startedMs = System.currentTimeMillis(),
+                logOffset = if (log.isFile) log.length() else 0L,
+                args = args.toList(), env = env.map { it.toString() }, driver = driver?.label.orEmpty(),
+            ),
         )
     }
 

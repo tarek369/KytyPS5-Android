@@ -41,7 +41,7 @@ object GitHubReleases {
         false
     }
 
-    fun parse(json: String): List<DriverRelease> {
+    fun parse(json: String, repo: DriverRepo? = null): List<DriverRelease> {
         val array = try {
             JSONArray(json)
         } catch (e: JSONException) {
@@ -49,30 +49,30 @@ object GitHubReleases {
         }
         return (0 until array.length())
             .mapNotNull { array.optJSONObject(it) }
-            .mapNotNull(::parseRelease)
+            .mapNotNull { parseRelease(it, repo) }
     }
 
-    private fun parseRelease(obj: JSONObject): DriverRelease? {
+    private fun parseRelease(obj: JSONObject, repo: DriverRepo?): DriverRelease? {
         val tag = obj.stringOr("tag_name")
         val assetsJson = obj.optJSONArray("assets") ?: return null
         val assets = (0 until assetsJson.length())
             .mapNotNull { assetsJson.optJSONObject(it) }
-            .mapNotNull(::parseAsset)
+            .mapNotNull { parseAsset(it, repo?.assetSuffix ?: ".zip") }
         if (tag.isEmpty() || assets.isEmpty()) return null
         val published = obj.stringOr("published_at")
         return DriverRelease(
             tag = tag,
-            title = obj.stringOr("name").trim().ifEmpty { tag },
+            title = if (repo?.useTag == true) tag else obj.stringOr("name").trim().ifEmpty { tag },
             publishedDate = published.take(DATE_LENGTH),
             prerelease = obj.optBoolean("prerelease", false),
             assets = assets,
         )
     }
 
-    private fun parseAsset(obj: JSONObject): DriverAsset? {
+    private fun parseAsset(obj: JSONObject, suffix: String): DriverAsset? {
         val name = obj.stringOr("name")
         val url = obj.stringOr("browser_download_url")
-        if (!name.endsWith(".zip", ignoreCase = true) || !isTrustedDownloadUrl(url)) return null
+        if (!name.endsWith(suffix, ignoreCase = true) || !isTrustedDownloadUrl(url)) return null
         return DriverAsset(
             name = name,
             size = obj.optLong("size", 0L),

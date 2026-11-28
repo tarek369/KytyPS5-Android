@@ -103,4 +103,19 @@ class GitHubReleasesTest {
         assertNull(GitHubReleases.sha256FromDigest("sha256:xyz"))
         assertNull(GitHubReleases.sha256FromDigest(null))
     }
+
+    @Test
+    fun sourceSettingsChangeTitleAndAssetFilter() {
+        val json = """
+            [{"tag_name": "R5", "name": "Release", "published_at": "2026-01-02T00:00:00Z", "assets": [
+              {"name": "a.adpkg.zip", "size": 1, "browser_download_url": "https://github.com/o/r/releases/download/R5/a.adpkg.zip"},
+              {"name": "b.zip", "size": 1, "browser_download_url": "https://github.com/o/r/releases/download/R5/b.zip"}]}]
+        """
+        val repo = DriverRepo("o", "r", "label", useTag = true, assetSuffix = ".adpkg.zip")
+        val release = GitHubReleases.parse(json, repo).single()
+        assertEquals("R5", release.title)
+        assertEquals(listOf("a.adpkg.zip"), release.assets.map { it.name })
+        assertEquals("Release", GitHubReleases.parse(json).single().title)
+        assertEquals(2, GitHubReleases.parse(json).single().assets.size)
+    }
 }

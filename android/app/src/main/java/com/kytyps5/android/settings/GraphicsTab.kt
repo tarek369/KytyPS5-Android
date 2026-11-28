@@ -4,8 +4,10 @@ import android.view.View
 import android.widget.LinearLayout
 import com.kytyps5.android.RenderScale
 import com.kytyps5.android.Resolution
+import com.kytyps5.android.settings.options.OptionTab
+import com.kytyps5.android.ui.OptionRow
 
-/** Resolution, internal render scale and GPU clock. */
+/** Resolution, internal render scale, upscaling, sharpening, anti-aliasing and the GPU driver. */
 object GraphicsTab {
     fun build(env: TabEnv): View = LinearLayout(env.activity).apply {
         orientation = LinearLayout.VERTICAL
@@ -21,7 +23,7 @@ object GraphicsTab {
         )
         addView(
             env.choice(
-                title = "Render scale",
+                title = "Internal resolution",
                 description = "Draws the game's big render targets at a fraction of their size. Lower is faster; the screen stays at the chosen resolution.",
                 values = RenderScale.entries,
                 label = { it.label },
@@ -29,13 +31,8 @@ object GraphicsTab {
                 global = env.settings.renderScale,
             ) { value -> env.edit { it.copy(renderScale = value) } },
         )
-        addView(
-            env.flag(
-                title = "Max GPU clock",
-                description = "Runs the GPU at its top speed for about 1.85x faster GPU work. The device gets hotter and the battery drains faster.",
-                selected = env.draft.gpuTurbo,
-                global = env.settings.gpuTurbo,
-            ) { value -> env.edit { it.copy(gpuTurbo = value) } },
-        )
+        addView(OptionControls.tab(env, OptionTab.GRAPHICS))
+        addView(OptionRow.sectionHeader(env.activity, "GPU driver"))
+        addView(DriversTab.build(env))
     }
 }

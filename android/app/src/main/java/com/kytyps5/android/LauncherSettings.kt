@@ -2,6 +2,7 @@ package com.kytyps5.android
 
 import android.content.Context
 import com.kytyps5.android.library.GameSettings
+import com.kytyps5.android.settings.options.OptionValues
 
 /** Launcher preferences persisted in SharedPreferences. Reads fall back to defaults on any failure. */
 class LauncherSettings(context: Context) {
@@ -67,6 +68,7 @@ class LauncherSettings(context: Context) {
         get() = prefs.getString(KEY_LAST_PLAYED, null)
         set(value) {
             prefs.edit().apply { if (value == null) remove(KEY_LAST_PLAYED) else putString(KEY_LAST_PLAYED, value) }.apply()
+            if (value != null) recentPaths = listOf(value) + recentPaths
         }
 
     /** Raw "debug switches" text (KEY=VALUE per line), applied to every game start; see DebugSwitches. */
@@ -74,6 +76,46 @@ class LauncherSettings(context: Context) {
         get() = prefs.getString(KEY_DEBUG_SWITCHES, "") ?: ""
         set(value) {
             prefs.edit().putString(KEY_DEBUG_SWITCHES, value).apply()
+        }
+
+    /** Option-table values (settings/options) chosen as global defaults, by option key. */
+    var options: Map<String, String>
+        get() = try {
+            val obj = org.json.JSONObject(prefs.getString(KEY_OPTIONS, "{}") ?: "{}")
+            OptionValues.sanitize(obj.keys().asSequence().associateWith { obj.optString(it) })
+        } catch (e: org.json.JSONException) {
+            emptyMap()
+        }
+        set(value) {
+            prefs.edit().putString(KEY_OPTIONS, org.json.JSONObject(OptionValues.sanitize(value)).toString()).apply()
+        }
+
+    /** Opacity of the on-screen controller in percent (20-100). */
+    var controlsOpacity: Int
+        get() = prefs.getInt(KEY_CONTROLS_OPACITY, DEFAULT_CONTROLS_OPACITY).coerceIn(MIN_CONTROLS_OPACITY, 100)
+        set(value) {
+            prefs.edit().putInt(KEY_CONTROLS_OPACITY, value.coerceIn(MIN_CONTROLS_OPACITY, 100)).apply()
+        }
+
+    /** Extra game folders scanned besides [gamesRoot] (Settings > Game folders). */
+    var extraGameFolders: List<String>
+        get() = (prefs.getString(KEY_EXTRA_FOLDERS, "") ?: "").split('\n').filter { it.isNotBlank() }
+        set(value) {
+            prefs.edit().putString(KEY_EXTRA_FOLDERS, value.distinct().joinToString("\n")).apply()
+        }
+
+    /** Whether the first-run games folder prompt was answered or dismissed. */
+    var firstRunDone: Boolean
+        get() = prefs.getBoolean(KEY_FIRST_RUN_DONE, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_FIRST_RUN_DONE, value).apply()
+        }
+
+    /** Recently played games, newest first (paths), for the "Recently played" tab. */
+    var recentPaths: List<String>
+        get() = (prefs.getString(KEY_RECENT, "") ?: "").split('\n').filter { it.isNotBlank() }
+        set(value) {
+            prefs.edit().putString(KEY_RECENT, value.distinct().take(MAX_RECENT).joinToString("\n")).apply()
         }
 
     fun gameSettings(gamePath: String): GameSettings =
@@ -119,6 +161,14 @@ class LauncherSettings(context: Context) {
         const val SYSTEM_DRIVER = ""
         const val DEFAULT_GAMES_ROOT = "/sdcard/KytyPS5/games"
         const val DEFAULT_GPU_TURBO = true
+        const val DEFAULT_CONTROLS_OPACITY = 100
+        const val MIN_CONTROLS_OPACITY = 20
+        private const val MAX_RECENT = 24
+        private const val KEY_OPTIONS = "launch_options"
+        private const val KEY_CONTROLS_OPACITY = "controls_opacity"
+        private const val KEY_EXTRA_FOLDERS = "extra_game_folders"
+        private const val KEY_FIRST_RUN_DONE = "first_run_done"
+        private const val KEY_RECENT = "recent_paths"
         private const val PREFS_NAME = "kytyps5_launcher"
         private const val KEY_GAMES_ROOT = "games_root"
         private const val KEY_RESOLUTION = "resolution"

@@ -29,7 +29,15 @@ data class SettingsDraft(
     /** Per-game environment variables, one KEY=VALUE per line (game scope only). */
     val envText: String = "",
     val presetIds: Set<String> = emptySet(),
+    /** Option-table values (settings/options): all chosen ones for Global, only overrides for a game. */
+    val options: Map<String, String> = emptyMap(),
+    /** On-screen controller opacity in percent; global scope only. */
+    val controlsOpacity: Int = LauncherSettings.DEFAULT_CONTROLS_OPACITY,
 ) {
+    /** A copy with option [key] set to [value]; null removes the key (a game then follows the global value). */
+    fun withOption(key: String, value: String?): SettingsDraft =
+        copy(options = if (value == null) options - key else options + (key to value))
+
     /** Problems that block APPLY, one message each. */
     fun errors(): List<String> = EnvVars.parse(envText).errors
 
@@ -54,6 +62,8 @@ data class SettingsDraft(
                 hud = settings.hudEnabled,
                 touchControls = settings.touchControlsEnabled,
                 driverId = settings.gpuDriverId,
+                options = settings.options,
+                controlsOpacity = settings.controlsOpacity,
             )
             is SettingsScope.Game -> {
                 val game = settings.gameSettings(scope.game.path)
@@ -65,6 +75,7 @@ data class SettingsDraft(
                     touchControls = game.touchControls,
                     driverId = settings.gameGpuDriverOverride(scope.game.path),
                     envText = EnvVars.format(game.envVars),
+                    options = game.options,
                     presetIds = presets.titleIdFor(scope.game)?.let { presets.enabledIds(it) }.orEmpty(),
                 )
             }
@@ -81,6 +92,8 @@ data class SettingsDraft(
                 hud?.let { settings.hudEnabled = it }
                 touchControls?.let { settings.touchControlsEnabled = it }
                 driverId?.let { settings.gpuDriverId = it }
+                settings.options = options
+                settings.controlsOpacity = controlsOpacity
             }
             is SettingsScope.Game -> {
                 val path = scope.game.path
@@ -93,6 +106,7 @@ data class SettingsDraft(
                         touchControls = touchControls,
                         renderScale = renderScale,
                         gpuTurbo = gpuTurbo,
+                        options = options,
                     ),
                 )
                 settings.setGameGpuDriverOverride(path, driverId)

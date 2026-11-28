@@ -15,6 +15,13 @@ interface SettingsHost {
     fun gamesRoot(): String
     fun hasAllFilesAccess(): Boolean
     fun chooseGamesFolder()
+    /** Extra folders scanned besides [gamesRoot]. */
+    fun extraGameFolders(): List<String>
+    /** Opens the folder picker and adds the pick to the extra folders. */
+    fun addGameFolder()
+    fun removeGameFolder(path: String)
+    /** The app's own games folder (always scanned), created on demand. */
+    fun appGamesFolder(): String
     fun rescanGames()
     fun grantAllFilesAccess()
     fun exportLog()

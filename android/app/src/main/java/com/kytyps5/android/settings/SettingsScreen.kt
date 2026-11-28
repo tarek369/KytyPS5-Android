@@ -16,6 +16,7 @@ import com.kytyps5.android.ui.Text
 import com.kytyps5.android.ui.Theme
 import com.kytyps5.android.ui.dp
 import com.kytyps5.android.ui.isWide
+import com.kytyps5.android.ui.nav.NavKey
 
 /**
  * Full-screen settings: a tab rail on the left (a strip on phones), a scrolling option panel on
@@ -48,6 +49,50 @@ class SettingsScreen(
         scroller.post { scroller.scrollTo(0, scrollY) }
     }
 
+    /**
+     * Controller keys, after CapyPS5's settings (github.com/Ghael-V/CapyPS5, GPL-2.0): the tab list and the
+     * option panel are two levels. Right/A on a tab enters the panel; Left (past the first control) or
+     * B returns to the tab list; B on the tab list and Start close the screen. L1/R1 switch tabs.
+     */
+    fun onNav(key: NavKey): Boolean {
+        val focus = activity.currentFocus
+        val inPanel = focus != null && isInPanel(focus)
+        return when (key) {
+            NavKey.Back -> { if (inPanel) focusRail() else requestClose(); true }
+            NavKey.Menu -> { requestClose(); true }
+            NavKey.TabLeft -> stepTab(-1)
+            NavKey.TabRight -> stepTab(1)
+            NavKey.Right, NavKey.Confirm -> if (!inPanel && focus != null && railItems.containsValue(focus)) { enterPanel(); true } else false
+            NavKey.Left -> if (inPanel && focus?.focusSearch(View.FOCUS_LEFT)?.let { isInPanel(it) } != true) { focusRail(); true } else false
+            else -> false
+        }
+    }
+
+    private fun stepTab(delta: Int): Boolean {
+        val next = tabs.getOrNull(tabs.indexOf(current) + delta) ?: return true
+        selectTab(next)
+        return true
+    }
+
+    private fun isInPanel(view: View): Boolean {
+        var node: View? = view
+        while (node != null) {
+            if (node === panel) return true
+            node = node.parent as? View
+        }
+        return false
+    }
+
+    private fun focusRail() {
+        railItems[current]?.requestFocus()
+    }
+
+    private fun enterPanel() {
+        val focusables = ArrayList<View>()
+        panel.addFocusables(focusables, View.FOCUS_DOWN)
+        focusables.firstOrNull()?.requestFocus()
+    }
+
     fun requestClose() {
         if (draft == initial) onClose(false) else confirmDiscard()
     }
@@ -76,6 +121,7 @@ class SettingsScreen(
         val side = panelSidePadding()
         panel.setPadding(side, activity.dp(Theme.SPACE_L), side, activity.dp(Theme.SPACE_L))
         selectTab(current)
+        railItems[current]?.post { focusRail() }
         return LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Theme.INK)
@@ -133,6 +179,8 @@ class SettingsScreen(
         val pad = activity.dp(Theme.SPACE_M)
         setPadding(pad, 0, pad, 0)
         setOnClickListener { selectTab(tab) }
+        // D-pad and stick moves over the tab list show that tab straight away.
+        setOnFocusChangeListener { _, hasFocus -> if (hasFocus && current != tab) selectTab(tab) }
     }
 
     private fun selectTab(tab: SettingsTab) {

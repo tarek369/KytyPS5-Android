@@ -12,16 +12,22 @@ import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.Settings
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.Toast
+import com.kytyps5.android.diagnostics.CrashDialog
+import com.kytyps5.android.diagnostics.CrashReports
 import com.kytyps5.android.diagnostics.CrashSentinel
 import com.kytyps5.android.diagnostics.DriverCrashGuard
 import com.kytyps5.android.diagnostics.DriverRevert
 import com.kytyps5.android.diagnostics.LogExport
 import com.kytyps5.android.input.OverlayProfileStore
 import com.kytyps5.android.library.CoverLoader
+import com.kytyps5.android.library.GameOptionActions
+import com.kytyps5.android.library.GameOptionsDialog
+import com.kytyps5.android.library.GameRoots
 import com.kytyps5.android.library.LibraryActions
 import com.kytyps5.android.library.LibraryScreen
 import com.kytyps5.android.presets.GamePresets
@@ -31,6 +37,8 @@ import com.kytyps5.android.settings.SettingsScreen
 import com.kytyps5.android.ui.ModalDialog
 import com.kytyps5.android.ui.Theme
 import com.kytyps5.android.ui.dp
+import com.kytyps5.android.ui.nav.NavKey
+import com.kytyps5.android.ui.nav.NavStack
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -39,7 +47,7 @@ import java.util.concurrent.Executors
  * Launcher shell: owns the services, shows the library home or the settings screen, scans the games
  * folder and starts [GameActivity]. The screens themselves live in library/ and settings/.
  */
-class MainActivity : Activity(), SettingsHost, LibraryActions {
+class MainActivity : Activity(), SettingsHost, LibraryActions, FirstRunActions {
 
     override val activity: Activity get() = this
     private lateinit var settings: LauncherSettings
@@ -48,6 +56,10 @@ class MainActivity : Activity(), SettingsHost, LibraryActions {
     override lateinit var layouts: OverlayProfileStore
     private lateinit var launcher: LaunchCoordinator
     private lateinit var covers: CoverLoader
+    private lateinit var heroArt: CoverLoader
+    private lateinit var crashReports: CrashReports
+    private val nav = NavStack()
+    private var firstRunShown = false
     private lateinit var library: LibraryScreen
     private lateinit var root: FrameLayout
 
@@ -65,7 +77,10 @@ class MainActivity : Activity(), SettingsHost, LibraryActions {
         presets = GamePresets(this, settings)
         layouts = OverlayProfileStore(File(filesDir, OverlayProfileStore.DIRECTORY_NAME))
         launcher = LaunchCoordinator(this, settings, drivers, presets)
-        covers = CoverLoader(targetPx = dp(Theme.HERO_COVER))
+        covers = CoverLoader(targetPx = dp(Theme.CARD_COVER))
+        heroArt = CoverLoader(targetPx = HERO_ART_PX)
+        crashReports = CrashReports(this)
+        nav.push { key -> settingsScreen?.onNav(key) ?: library.onNav(key) }
         root = FrameLayout(this).apply {
             setBackgroundColor(Theme.INK)
             setOnApplyWindowInsetsListener { view, insets ->
@@ -111,16 +126,38 @@ class MainActivity : Activity(), SettingsHost, LibraryActions {
         refreshStorageState()
         if (Environment.isExternalStorageManager()) {
             ensureDefaultGamesFolder()
-            scanGames(settings.gamesRoot)
         } else {
             showMessage("Grant all-files access to scan for games.")
         }
+        scanGames()
         settingsScreen?.rebuildPanel()
+        showStartupDialogs()
+    }
+
+    /** A crash of the last run is reported first; the games-folder prompt only on the very first start. */
+    private fun showStartupDialogs() {
+        val crash = crashReports.findCrash()
+        if (crash != null) {
+            CrashDialog.show(this, crashReports, crash)
+            return
+        }
+        if (settings.firstRunDone || firstRunShown) return
+        firstRunShown = true
+        FirstRunDialog.show(this, LauncherSettings.DEFAULT_GAMES_ROOT, Environment.isExternalStorageManager(), this) {
+            settings.firstRunDone = true
+        }
+    }
+
+    override fun useDefaultFolder() {
+        settings.gamesRoot = LauncherSettings.DEFAULT_GAMES_ROOT
+        ensureDefaultGamesFolder()
+        rescanGames()
     }
 
     override fun onDestroy() {
         worker.shutdownNow()
         covers.shutdown()
+        heroArt.shutdown()
         super.onDestroy()
     }
 
@@ -129,24 +166,30 @@ class MainActivity : Activity(), SettingsHost, LibraryActions {
         if (settingsScreen == null) showLibrary()
     }
 
+    /**
+     * Back goes through the same controller handlers as B: settings leave the panel, then the tab list,
+     * then ask before discarding edits; the library returns to its Games tab and only then lets the system
+     * leave the launcher (CapyPS5 behaves the same, github.com/Ghael-V/CapyPS5, GPL-2.0).
+     */
     @Deprecated("Back is handled here so the settings screen can ask before discarding edits.")
     override fun onBackPressed() {
-        val screen = settingsScreen
-        if (screen != null) screen.requestClose() else super.onBackPressed()
+        if (!nav.dispatch(NavKey.Back)) super.onBackPressed()
     }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BUTTON_B && settingsScreen != null) {
-            onBackPressed()
-            return true
-        }
-        return super.onKeyDown(keyCode, event)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (nav.onKey(event)) return true
+        // A pad's B never leaves the launcher; only the system Back key does.
+        if (event.keyCode == KeyEvent.KEYCODE_BUTTON_B) return true
+        return super.dispatchKeyEvent(event)
     }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
+        nav.onMotion(this, event) || super.dispatchGenericMotionEvent(event)
 
     // --- screens -----------------------------------------------------------------------------
 
     private fun showLibrary() {
-        library = LibraryScreen(this, covers, this)
+        library = LibraryScreen(this, covers, heroArt, this)
         root.removeAllViews()
         root.addView(library.root)
         library.setAccessGranted(Environment.isExternalStorageManager())
@@ -171,8 +214,19 @@ class MainActivity : Activity(), SettingsHost, LibraryActions {
 
     override fun play(game: GameEntry) = launcher.launch(game)
     override fun openGameSettings(game: GameEntry) = openScreen(SettingsScope.Game(game))
+    override fun recentPaths(): List<String> = settings.recentPaths
+
+    override fun openGameOptions(game: GameEntry) {
+        GameOptionsDialog.show(
+            this, game,
+            GameOptionActions(
+                play = { play(game) },
+                settings = { openGameSettings(game) },
+                resetLayout = if (layouts.hasGameLayout(game.path)) ({ layouts.deleteGameLayout(game.path) }) else null,
+            ),
+        )
+    }
     override fun openSettings() = openScreen(SettingsScope.Global)
-    override fun chooseFolder() = chooseGamesFolder()
     override fun rescan() = rescanGames()
     override fun grantAccess() = grantAllFilesAccess()
 
@@ -215,12 +269,23 @@ class MainActivity : Activity(), SettingsHost, LibraryActions {
     // --- games folder, scanning and storage access ------------------------------------------
 
     override fun rescanGames() {
-        if (!Environment.isExternalStorageManager()) {
+        if (!Environment.isExternalStorageManager() && settings.extraGameFolders.isEmpty()) {
             showMessage("Grant all-files access before scanning.")
-            return
         }
-        scanGames(settings.gamesRoot)
+        scanGames()
     }
+
+    override fun extraGameFolders(): List<String> = settings.extraGameFolders
+
+    override fun removeGameFolder(path: String) {
+        settings.extraGameFolders = settings.extraGameFolders - path
+        rescanGames()
+    }
+
+    override fun appGamesFolder(): String =
+        (getExternalFilesDir(null) ?: filesDir).resolve(APP_GAMES_DIR).apply { mkdirs() }.absolutePath
+
+    override fun addGameFolder() = pickFolder(REQUEST_ADD_GAMES_FOLDER)
 
     private fun ensureDefaultGamesFolder() {
         if (settings.gamesRoot != LauncherSettings.DEFAULT_GAMES_ROOT) return
@@ -231,13 +296,17 @@ class MainActivity : Activity(), SettingsHost, LibraryActions {
     }
 
     /** System folder picker, opened at the current games folder (or its closest existing parent). */
-    override fun chooseGamesFolder() {
+    override fun chooseGamesFolder() = pickFolder(REQUEST_PICK_GAMES_FOLDER)
+
+    override fun chooseFolder() = chooseGamesFolder()
+
+    private fun pickFolder(requestCode: Int) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
         StoragePaths.nearestExistingFolder(settings.gamesRoot)
             ?.let(StoragePaths::initialUriFor)
             ?.let { intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) }
         try {
-            startActivityForResult(intent, REQUEST_PICK_GAMES_FOLDER)
+            startActivityForResult(intent, requestCode)
         } catch (e: ActivityNotFoundException) {
             showMessage("No folder picker is available on this device.")
         }
@@ -250,23 +319,26 @@ class MainActivity : Activity(), SettingsHost, LibraryActions {
             data?.data?.let(drivers::onPicked)
             return
         }
-        if (requestCode != REQUEST_PICK_GAMES_FOLDER || resultCode != RESULT_OK) return
+        val isFolderRequest = requestCode == REQUEST_PICK_GAMES_FOLDER || requestCode == REQUEST_ADD_GAMES_FOLDER
+        if (!isFolderRequest || resultCode != RESULT_OK) return
         val path = data?.data?.let(StoragePaths::treeUriToPath)
         if (path == null) {
             showMessage("Pick a folder on device storage or an SD card (cloud folders can't be used).")
             return
         }
-        settings.gamesRoot = path
+        if (requestCode == REQUEST_ADD_GAMES_FOLDER) settings.extraGameFolders = settings.extraGameFolders + path
+        else settings.gamesRoot = path
         rescanGames()
         settingsScreen?.rebuildPanel()
     }
 
-    /** Scans off the main thread. Only the most recent request may update the list. */
-    private fun scanGames(root: String) {
+    /** Scans every games folder off the main thread. Only the most recent request may update the list. */
+    private fun scanGames() {
         val request = ++scanRequest
-        showMessage("Scanning $root ...")
+        val roots = GameRoots.all(settings.gamesRoot, settings.extraGameFolders, appGamesFolder())
+        showMessage("Scanning ${roots.size} folder${if (roots.size == 1) "" else "s"} ...")
         worker.execute {
-            val result = GameLibrary.scan(File(root))
+            val result = GameRoots.merge(roots.map { GameLibrary.scan(it) })
             mainHandler.post {
                 if (request == scanRequest && !isFinishing) renderScan(result)
             }
@@ -312,5 +384,8 @@ class MainActivity : Activity(), SettingsHost, LibraryActions {
 
     private companion object {
         const val REQUEST_PICK_GAMES_FOLDER = 1
+        const val REQUEST_ADD_GAMES_FOLDER = 3
+        const val APP_GAMES_DIR = "games"
+        const val HERO_ART_PX = 1280
     }
 }

@@ -3,6 +3,7 @@ package com.kytyps5.android.library
 import com.kytyps5.android.RenderScale
 import com.kytyps5.android.Resolution
 import com.kytyps5.android.stringAt
+import com.kytyps5.android.settings.options.OptionValues
 import com.kytyps5.android.stringOr
 import org.json.JSONArray
 import org.json.JSONException
@@ -24,6 +25,8 @@ data class GameSettings(
     val touchControls: Boolean? = null,
     val renderScale: RenderScale? = null,
     val gpuTurbo: Boolean? = null,
+    /** Overrides of the option table (settings/options), by option key; absent keys follow the global value. */
+    val options: Map<String, String> = emptyMap(),
 ) {
     fun toJson(): String = JSONObject()
         .put("resolution", resolution?.storageValue ?: JSONObject.NULL)
@@ -32,6 +35,7 @@ data class GameSettings(
         .put("hud", hud ?: JSONObject.NULL)
         .put("touchControls", touchControls ?: JSONObject.NULL)
         .put("gpuTurbo", gpuTurbo ?: JSONObject.NULL)
+        .put("options", JSONObject(options))
         .toString()
 
     companion object {
@@ -49,6 +53,9 @@ data class GameSettings(
                     touchControls = obj.optionalBoolean("touchControls"),
                     renderScale = RenderScale.entries.firstOrNull { it.storageValue == obj.stringOr("renderScale") },
                     gpuTurbo = obj.optionalBoolean("gpuTurbo"),
+                    options = obj.optJSONObject("options")?.let { o ->
+                        o.keys().asSequence().associateWith { o.stringOr(it) }
+                    }.orEmpty().let(OptionValues::sanitize),
                 )
             } catch (e: JSONException) {
                 DEFAULT

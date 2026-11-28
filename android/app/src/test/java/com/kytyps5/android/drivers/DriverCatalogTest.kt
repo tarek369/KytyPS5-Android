@@ -126,15 +126,22 @@ class DriverCatalogTest {
     }
 
     @Test
-    fun curatedReposAreTheFourKnownSources() {
-        assertEquals(
-            listOf(
-                "K11MCH1/AdrenoToolsDrivers",
-                "whitebelyash/AdrenoToolsDrivers",
-                "StevenMXZ/Adreno-Tools-Drivers",
-                "MrPurple666/purple-turnip",
-            ),
-            DriverRepo.CURATED.map { it.slug },
-        )
+    fun curatedReposCoverOurSourcesAndCapyPs5() {
+        val slugs = DriverRepo.CURATED.map { it.slug }
+        listOf(
+            "K11MCH1/AdrenoToolsDrivers", "whitebelyash/AdrenoToolsDrivers", "whitebelyash/freedreno_turnip-CI",
+            "StevenMXZ/Adreno-Tools-Drivers", "MrPurple666/purple-turnip", "Ghael-V/Turnip-Lemon-Ade",
+            "crueter/GameHub-8Elite-Drivers", "Weab-chan/freedreno_turnip-CI", "Balemuni/Balemunis-Aurora",
+        ).forEach { assertTrue("$it missing", it in slugs) }
+        assertEquals(slugs.size, slugs.distinct().size)
+    }
+
+    @Test
+    fun deviceFilterSplitsTurnipFromPanvk() {
+        assertTrue(DriverRepo.forDevice(qualcomm = true).none { it.mali })
+        assertTrue(DriverRepo.forDevice(qualcomm = false).all { it.mali })
+        assertTrue(DriverRepo.isQualcomm("Qualcomm", null, "kalama"))
+        assertTrue(DriverRepo.isQualcomm("Google", "qcom", ""))
+        assertTrue(!DriverRepo.isQualcomm("MediaTek", "mt6989", "k6989"))
     }
 }

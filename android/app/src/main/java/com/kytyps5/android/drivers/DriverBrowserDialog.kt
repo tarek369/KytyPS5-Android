@@ -1,100 +1,109 @@
 package com.kytyps5.android.drivers
 
 import android.app.Activity
-import android.app.AlertDialog
-import android.graphics.Typeface
-import android.view.View
+import android.app.Dialog
 import android.view.ViewGroup
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
-import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.Spinner
+import android.widget.ProgressBar
 import android.widget.TextView
 import com.kytyps5.android.DriverImportResult
 import com.kytyps5.android.GpuDriver
 import com.kytyps5.android.GpuDriverStore
+import com.kytyps5.android.ui.Buttons
+import com.kytyps5.android.ui.Card
+import com.kytyps5.android.ui.ModalDialog
+import com.kytyps5.android.ui.OptionRow
+import com.kytyps5.android.ui.Text
+import com.kytyps5.android.ui.Theme
+import com.kytyps5.android.ui.dp
 import java.io.File
 import java.io.IOException
-import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 
+/** Where a freshly installed driver is put to use. */
+enum class DriverTarget { INSTALL_ONLY, GLOBAL, THIS_GAME }
+
 /**
- * Online driver browser: lists releases of the curated GitHub repos, marks packages that suit this
- * GPU (see [DriverAdvisor]), downloads one with sha256 verification and installs it into the store.
- * Layout and flow follow RPCSX-UI-Android's GpuDriversScreen (GPL-2.0), rebuilt with platform views.
+ * Online driver browser built from the launcher UI kit: pick a source repository, see its releases
+ * with advice for this GPU (see [DriverAdvisor]), download one with a progress bar and sha256
+ * verification, then install it and choose whether it becomes the global driver or this game's.
+ * Flow after RPCSX-UI-Android's GpuDriversScreen (GPL-2.0) and CapyPS5's DriverDownloadScreen
+ * (github.com/Ghael-V/CapyPS5, GPL-2.0).
  */
 class DriverBrowserDialog(
     private val activity: Activity,
     private val store: GpuDriverStore,
     private val adrenoModel: () -> Int?,
-    private val onInstalled: (GpuDriver, useNow: Boolean) -> Unit,
+    /** True when opened from a game's settings, which adds the "this game" choice. */
+    private val gameScope: Boolean,
+    private val onInstalled: (GpuDriver, DriverTarget) -> Unit,
 ) {
+    private val repos = DriverRepo.forDevice(DriverRepo.isQualcomm(android.os.Build.SOC_MANUFACTURER, android.os.Build.HARDWARE, android.os.Build.BOARD))
     private val catalog = DriverCatalog(ReleaseCache(File(activity.cacheDir, CACHE_DIR)), GitHubReleaseSource())
     private val downloader = DriverDownloader(File(activity.cacheDir, DOWNLOAD_DIR))
-    private val density = activity.resources.displayMetrics.density
-    private val Int.dp: Int get() = (this * density).toInt()
-
-    private lateinit var status: TextView
-    private lateinit var list: LinearLayout
-    private var repo: DriverRepo = DriverRepo.CURATED.first()
-    private var request = 0
-    @Volatile
-    private var model: Int? = null
     private val cancelled = AtomicBoolean(false)
-    private var busy = false
-
-    /** Network and install work of this dialog only, so a long download never blocks library scans. */
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()
 
-    fun show() {
-        val spinner = Spinner(activity).apply {
-            adapter = ArrayAdapter(activity, android.R.layout.simple_spinner_dropdown_item, DriverRepo.CURATED.map { it.label })
-        }
-        status = text("", 13f, secondary = true)
+    private lateinit var status: TextView
+    private lateinit var progress: ProgressBar
+    private lateinit var sourceButton: TextView
+    private lateinit var list: LinearLayout
+    private var repo: DriverRepo = repos.first()
+    private var request = 0
+    private var busy = false
+    @Volatile
+    private var model: Int? = null
+
+    fun show(): Dialog {
+        status = Text.description(activity, "")
+        progress = DriverRows.progressBar(activity)
         list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        val header = LinearLayout(activity).apply {
+        sourceButton = Buttons.secondary(activity, repo.label) { chooseSource() }
+        val buttons = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(spinner, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(Button(activity).apply {
-                text = "Refresh"
-                setOnClickListener { load(forceRefresh = true) }
-            })
+            addView(sourceButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(Buttons.secondary(activity, "Refresh") { load(forceRefresh = true) }, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { marginStart = activity.dp(Theme.SPACE_S) })
         }
         val content = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(20.dp, 8.dp, 20.dp, 0)
-            addView(header)
-            addView(status)
-            addView(ScrollView(activity).apply { addView(list) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 420.dp))
+            addView(buttons)
+            addView(status, topMargin())
+            addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.dp(Theme.SPACE_S)).apply {
+                topMargin = activity.dp(Theme.SPACE_S)
+            })
+            addView(list)
         }
-        spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                repo = DriverRepo.CURATED[position]
-                load(forceRefresh = false)
-            }
+        val dialog = ModalDialog(activity, "Download GPU drivers").content(content).secondary("Close").onDismiss {
+            cancelled.set(true)
+            worker.shutdown()
+        }.show()
+        load(forceRefresh = false)
+        return dialog
+    }
 
-            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+    private fun chooseSource() {
+        val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        var dialog: Dialog? = null
+        repos.forEach { candidate ->
+            column.addView(Card.choice(activity, candidate.label, candidate.slug, candidate == repo) {
+                repo = candidate
+                sourceButton.text = candidate.label
+                dialog?.dismiss()
+                load(forceRefresh = false)
+            })
         }
-        AlertDialog.Builder(activity)
-            .setTitle("Download GPU drivers")
-            .setView(content)
-            .setNegativeButton("Close", null)
-            .setOnDismissListener {
-                cancelled.set(true)
-                worker.shutdown()
-            }
-            .show()
+        dialog = ModalDialog(activity, "Driver source").content(column).secondary("Close").show()
     }
 
     private fun load(forceRefresh: Boolean) {
         val current = ++request
         val target = repo
-        status.text = "Loading ${target.slug}…"
+        status.text = "Loading ${target.slug}..."
         list.removeAllViews()
         background {
             if (model == null) model = adrenoModel()
@@ -107,38 +116,29 @@ class DriverBrowserDialog(
         list.removeAllViews()
         val gpu = model?.let { "Adreno $it" } ?: "GPU not detected"
         when (result) {
-            is CatalogResult.Failure -> status.text = "$gpu · ${result.message}"
+            is CatalogResult.Failure -> status.text = "$gpu  ·  ${result.message}"
             is CatalogResult.Releases -> {
                 val source = if (result.fromCache) "cached" else "live"
-                status.text = listOfNotNull("$gpu · ${result.releases.size} releases ($source)", result.note).joinToString("\n")
+                status.text = listOfNotNull("$gpu  ·  ${result.releases.size} releases ($source)", result.note).joinToString("\n")
+                if (result.releases.isEmpty()) list.addView(OptionRow.note(activity, "No driver packages in this source."))
                 result.releases.forEach(::addRelease)
             }
         }
     }
 
     private fun addRelease(release: DriverRelease) {
-        val pre = if (release.prerelease) " · pre-release" else ""
-        list.addView(text("${release.title}  ${release.publishedDate}$pre", 15f, bold = true).apply { setPadding(0, 12.dp, 0, 2.dp) })
+        list.addView(DriverRows.releaseHeader(activity, release))
         release.assets
             .map { it to DriverAdvisor.advise(model, release.tag, it.name) }
             .sortedBy { it.second.verdict.rank }
-            .forEach { (asset, advice) -> list.addView(assetRow(asset, advice)) }
+            .forEach { (asset, advice) ->
+                val installed = store.list().firstOrNull { it.matchesAsset(asset.name) }?.label
+                list.addView(DriverRows.assetRow(activity, asset, advice, installed) { download(asset) })
+            }
     }
 
-    private fun assetRow(asset: DriverAsset, advice: DriverAdvisor.Advice): View = LinearLayout(activity).apply {
-        orientation = LinearLayout.HORIZONTAL
-        val info = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(text("${asset.name}  (${megabytes(asset.size)})", 14f))
-            val badge = advice.verdict.badge.let { if (it.isEmpty()) "" else "$it: " }
-            addView(text(badge + advice.reason, 12f, secondary = advice.verdict != DriverAdvisor.Verdict.RECOMMENDED))
-        }
-        addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        addView(Button(activity).apply {
-            text = "Get"
-            setOnClickListener { download(asset) }
-        })
-    }
+    private fun GpuDriver.matchesAsset(assetName: String): Boolean =
+        assetName.removeSuffix(".zip").removeSuffix(".adpkg").equals(id, ignoreCase = true)
 
     private fun download(asset: DriverAsset) {
         if (busy) {
@@ -146,22 +146,24 @@ class DriverBrowserDialog(
             return
         }
         busy = true
-        status.text = "Downloading ${asset.name}…"
+        progress.visibility = android.view.View.VISIBLE
+        progress.progress = 0
+        status.text = "Downloading ${asset.name}..."
         background {
-            var lastPercent = -1
+            var lastPermille = -1
             val result = downloader.download(
                 asset,
                 onProgress = { done, total ->
-                    val percent = if (total > 0) (done * 100 / total).toInt() else (done shr 20).toInt()
-                    if (percent != lastPercent) {
-                        lastPercent = percent
-                        val progress = if (total > 0) "$percent%" else "$percent MB"
-                        onUi { status.text = "Downloading ${asset.name}… $progress" }
+                    val permille = if (total > 0) (done * DriverRows.PROGRESS_MAX / total).toInt() else 0
+                    if (permille != lastPermille) {
+                        lastPermille = permille
+                        onUi { progress.progress = permille; status.text = "Downloading ${asset.name}... ${permille / 10}%" }
                     }
                 },
                 isCancelled = cancelled::get,
             )
             onUi(orElse = { (result as? DownloadResult.Done)?.file?.delete() }) {
+                progress.visibility = android.view.View.GONE
                 when (result) {
                     is DownloadResult.Failure -> {
                         busy = false
@@ -176,28 +178,27 @@ class DriverBrowserDialog(
     private fun confirmInstall(asset: DriverAsset, done: DownloadResult.Done) {
         status.text = "Downloaded ${asset.name}."
         val check = when (done.verified) {
-            true -> "✓ matches the sha256 GitHub published"
-            null -> "GitHub published no checksum for this file"
-            false -> "✗ mismatch"
+            true -> "Matches the sha256 GitHub published."
+            null -> "GitHub published no checksum for this file."
+            false -> "Checksum mismatch."
         }
-        AlertDialog.Builder(activity)
-            .setTitle("Install ${asset.name}?")
-            .setMessage("sha256: ${done.sha256}\n$check")
-            .setPositiveButton("Install and use") { _, _ -> install(done.file, useNow = true) }
-            .setNeutralButton("Install only") { _, _ -> install(done.file, useNow = false) }
-            .setNegativeButton("Cancel") { _, _ ->
+        val dialog = ModalDialog(activity, "Install ${asset.name}?")
+            .content(Text.body(activity, "sha256 ${done.sha256}\n$check", Theme.TEXT_DIM))
+        var chosen = false
+        fun pick(target: DriverTarget) = { _: Dialog -> chosen = true; install(done.file, target) }
+        dialog.secondary("Install only", pick(DriverTarget.INSTALL_ONLY))
+        if (gameScope) dialog.secondary("Use for this game", pick(DriverTarget.THIS_GAME))
+        dialog.primary("Use for all games") { chosen = true; install(done.file, DriverTarget.GLOBAL); true }
+        dialog.onDismiss {
+            if (!chosen) {
                 done.file.delete()
                 busy = false
             }
-            .setOnCancelListener {
-                done.file.delete()
-                busy = false
-            }
-            .show()
+        }.show()
     }
 
-    private fun install(file: File, useNow: Boolean) {
-        status.text = "Installing…"
+    private fun install(file: File, target: DriverTarget) {
+        status.text = "Installing..."
         background {
             val result = try {
                 file.inputStream().use(store::import)
@@ -206,14 +207,15 @@ class DriverBrowserDialog(
             } finally {
                 file.delete()
             }
-            // The install outcome must reach the launcher even if this dialog was closed meanwhile.
+            // The outcome must reach the launcher even if this dialog was closed meanwhile.
             activity.runOnUiThread {
                 busy = false
                 if (activity.isDestroyed) return@runOnUiThread
                 when (result) {
                     is DriverImportResult.Imported -> {
                         status.text = "Installed ${result.driver.label}."
-                        onInstalled(result.driver, useNow)
+                        onInstalled(result.driver, target)
+                        if (!cancelled.get()) load(forceRefresh = false)
                     }
                     is DriverImportResult.Failure -> status.text = result.message
                 }
@@ -237,15 +239,9 @@ class DriverBrowserDialog(
         }
     }
 
-    private fun megabytes(bytes: Long): String = String.format(Locale.US, "%.1f MB", bytes / 1_048_576.0)
-
-    private fun text(value: String, sizeSp: Float, bold: Boolean = false, secondary: Boolean = false) =
-        TextView(activity).apply {
-            text = value
-            textSize = sizeSp
-            if (bold) setTypeface(typeface, Typeface.BOLD)
-            if (secondary) alpha = 0.7f
-        }
+    private fun topMargin() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        topMargin = activity.dp(Theme.SPACE_S)
+    }
 
     private companion object {
         const val CACHE_DIR = "driver_catalog"

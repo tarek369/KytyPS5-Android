@@ -20,6 +20,21 @@ data class GameEntry(
     val icon: File? = null,
 ) {
     val path: String get() = folder.absolutePath
+
+    /** Key art for the library hero: sce_sys/pic1.png (background), then pic0.png, then the icon. */
+    val heroArt: File?
+        get() = if (folder.isDirectory) {
+            listOf("pic1.png", "pic0.png").map { File(File(folder, "sce_sys"), it) }.firstOrNull { it.isFile } ?: icon
+        } else {
+            null
+        }
+
+    /** Unreal Engine build: an engine folder or command-line file next to the executable (as CapyPS5 detects it). */
+    val isUnreal: Boolean
+        get() = folder.isDirectory && (
+            File(folder, "ue4commandline.txt").isFile || File(folder, "uecommandline.txt").isFile ||
+                File(folder, "Engine").isDirectory || File(folder, "engine").isDirectory
+            )
 }
 
 sealed interface ScanResult {

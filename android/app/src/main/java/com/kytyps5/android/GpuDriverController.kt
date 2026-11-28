@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import com.kytyps5.android.drivers.DriverBrowserDialog
+import com.kytyps5.android.drivers.DriverTarget
 import com.kytyps5.android.ui.ModalDialog
 import java.io.IOException
 import java.util.concurrent.ExecutorService
@@ -96,10 +97,15 @@ class GpuDriverController(
         }
     }
 
-    fun openBrowser(onInstalled: (GpuDriver, useNow: Boolean) -> Unit) {
-        DriverBrowserDialog(activity, store, ::detectAdreno) { driver, useNow ->
-            showMessage(if (useNow) "Installed ${driver.label}; it is selected. Apply to keep it." else "Installed ${driver.label}.")
-            onInstalled(driver, useNow)
+    fun openBrowser(gameScope: Boolean, onInstalled: (GpuDriver, DriverTarget) -> Unit) {
+        DriverBrowserDialog(activity, store, ::detectAdreno, gameScope) { driver, target ->
+            val where = when (target) {
+                DriverTarget.GLOBAL -> "it is the global driver."
+                DriverTarget.THIS_GAME -> "it is selected for this game."
+                DriverTarget.INSTALL_ONLY -> "pick it under GPU driver to use it."
+            }
+            showMessage("Installed ${driver.label}; $where")
+            onInstalled(driver, target)
         }.show()
     }
 

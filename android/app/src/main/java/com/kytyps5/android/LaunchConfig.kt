@@ -62,6 +62,7 @@ object LaunchArgs {
     const val EXTRA_ENV = "com.kytyps5.android.extra.ENV"
     const val EXTRA_HUD = "com.kytyps5.android.extra.HUD"
     const val EXTRA_TOUCH_CONTROLS = "com.kytyps5.android.extra.TOUCH_CONTROLS"
+    const val EXTRA_CONTROLS_OPACITY = "com.kytyps5.android.extra.CONTROLS_OPACITY"
 
     /** Directory of an imported Vulkan driver package; omitted for the system driver. */
     const val FLAG_GPU_DRIVER = "--gpu-driver"
@@ -122,14 +123,20 @@ data class LaunchOptions(
             game: GameSettings,
             globalRenderScale: RenderScale = RenderScale.NATIVE,
             globalGpuTurbo: Boolean = LauncherSettings.DEFAULT_GPU_TURBO,
+            isUnreal: Boolean = false,
+            unrealScale: String? = null,
         ) =
             LaunchOptions(
                 resolution = game.resolution ?: globalResolution,
                 hud = game.hud ?: globalHud,
                 touchControls = game.touchControls ?: globalTouch,
                 env = game.envVars,
-                renderScale = game.renderScale ?: globalRenderScale,
+                renderScale = game.renderScale ?: unrealRenderScale(isUnreal, unrealScale) ?: globalRenderScale,
                 gpuTurbo = game.gpuTurbo ?: globalGpuTurbo,
             )
+
+        /** The render scale "Default resolution for Unreal games" selects, or null when it does not apply. */
+        fun unrealRenderScale(isUnreal: Boolean, unrealScale: String?): RenderScale? =
+            if (isUnreal) RenderScale.entries.firstOrNull { it.storageValue == unrealScale && it != RenderScale.NATIVE } else null
     }
 }
