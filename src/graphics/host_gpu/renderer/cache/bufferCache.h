@@ -72,11 +72,11 @@ public:
 	// copies the bytes (see ReadMemory).
 	static void SetGuestReadWait(bool enabled);
 	[[nodiscard]] static bool GuestReadWaitStartValue();
-	// Ends the draw window, whose draws share the stream copies of CPU-written ranges. The front
-	// calls it only while the record thread is drained (it reads the window in ObtainBuffer); the
-	// release store pairs with the acquire load there.
+	// Ends the draw window, whose draws share the stream copies of CPU-written ranges. The record
+	// thread reads the window (ObtainBuffer, ResolveCache); the front ends it only while that
+	// thread is drained, and the record thread ends it itself at a dispatch.
 	void                   EndDrawWindow() noexcept {
-		m_draw_window.store(m_draw_window.load(std::memory_order_relaxed) + 1, std::memory_order_release);
+		m_draw_window.fetch_add(1, std::memory_order_acq_rel);
 	}
 	[[nodiscard]] Buffer&  GetBuffer(BufferId id) { return m_slot_buffers[id]; }
 	[[nodiscard]] BufferId FindBuffer(uint64_t vaddr, uint64_t size);
