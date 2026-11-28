@@ -676,12 +676,14 @@ struct PipelineCache::ProgramCache {
 			TraceShaderScope(const TraceShaderScope&)            = delete;
 			TraceShaderScope& operator=(const TraceShaderScope&) = delete;
 		} trace_shader {params.hash};
+		const auto lookup_stamp = Common::PerfStats::Stamp();
 		lookup_key.stage           = stage;
 		lookup_key.hash            = params.hash;
 		lookup_key.user_data_count = params.user_data_count;
 		lookup_key.code_size       = static_cast<uint32_t>(params.code.size());
 		BuildStageStaticKey(input_info, lookup_key.static_state);
 		auto                                         entry = programs.find(lookup_key);
+		Common::PerfStats::AddSince(Common::PerfStats::Wait::StateLookup, lookup_stamp);
 		ShaderRecompiler::IR::SrtRuntime             runtime {
 		    .user_data                  = user_data,
 		    .shader_base                = params.Base(),
@@ -697,6 +699,14 @@ struct PipelineCache::ProgramCache {
 		// KYTY_GPU_FAN: the front's walk job for this request (the recorder takes one per request,
 		// in the front's order).
 		std::shared_ptr<WalkFan::WalkJob> prewalk;
+		struct ReleaseTimer {
+			std::shared_ptr<WalkFan::WalkJob>& job;
+			~ReleaseTimer() {
+				const auto stamp = Common::PerfStats::Stamp();
+				if (job && !WalkFan::Pool().Retire(job)) job.reset();
+				Common::PerfStats::AddSince(Common::PerfStats::Wait::StateFree, stamp);
+			}
+		} release_timer {prewalk};
 		auto prewalk_reason = WalkFan::Outcome::Count;
 		if (auto* list = WalkFan::t_prewalk; list != nullptr) {
 			prewalk = list->Next(prewalk_reason);
@@ -1009,8 +1019,11 @@ struct PipelineCache::ProgramCache {
 		if (outcome != WalkFan::Outcome::Accepted) {
 			return false;
 		}
-		std::swap(entry.resources, job.resources);
-		std::swap(entry.specialization, job.specialization);
+		{
+			const Common::PerfStats::ScopedWait swap_timing(Common::PerfStats::Wait::StateSwap);
+			std::swap(entry.resources, job.resources);
+			std::swap(entry.specialization, job.specialization);
+		}
 		if (WalkFan::Shadow()) {
 			// fan_shadow: walk here as well; on a difference keep this thread's result.
 			ShaderRecompiler::IR::ResourceSnapshot       resources;
@@ -1536,6 +1549,7 @@ PipelineCache::GraphicsPrograms PipelineCache::GetGraphicsPrograms(
 	if (tess_active) {
 		vertex_params = PrepareTessellationPrograms(vertex_regs, context, vertex_info);
 	} else {
+		const Common::PerfStats::ScopedWait prep_timing(Common::PerfStats::Wait::StatePrep);
 		vertex_params[0] = PrepareProgram(vertex_regs, context, user_config, vertex_info[0]);
 		// --gpu-indirect is translated for the plain vertex stage and for emulated mesh stages
 		// (not fast launch); the caller falls back to CPU-read arguments for the others.
@@ -1583,7 +1597,10 @@ PipelineCache::GraphicsPrograms PipelineCache::GetGraphicsPrograms(
 	}
 	ShaderParams pixel_params;
 	if (pixel_active) {
-		pixel_params      = PrepareProgram(pixel_regs, sh, target_export_mapping, pixel_info);
+		{
+			const Common::PerfStats::ScopedWait prep_timing(Common::PerfStats::Wait::StatePrep);
+			pixel_params = PrepareProgram(pixel_regs, sh, target_export_mapping, pixel_info);
+		}
 		pixel_info.object_primitive_id = object_primitive_id;
 		for (uint32_t export_index = 0; export_index < 8u; export_index++) {
 			const auto slot = ShaderPixelExportTarget(pixel_info.target_shader_mask, export_index);
@@ -1680,6 +1697,7 @@ PipelineCache::GraphicsPrograms PipelineCache::GetGraphicsPrograms(
 		push_data_cursor = first_push_data_cursor;
 		// Every stage is requested even when an earlier one is still translating, so the workers
 		// translate them in parallel; the draw is skipped until all are installed.
+		const Common::PerfStats::ScopedWait get_timing(Common::PerfStats::Wait::StateGet);
 		auto& last_stage = vertex_info[tess_active ? 2u : 0u];
 		last_stage.raw_parameter_mask = 0;
 		if (pixel_active) {

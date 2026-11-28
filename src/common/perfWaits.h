@@ -72,6 +72,11 @@ enum class Wait : uint8_t {
 	StateAccept,   // ...the pickup rule (StillValid against the GPU write journal)
 	StatePerm,     // ...permutation match, and the inline walk + memo when there is no job
 	StateTargets,  // ResolveRenderColorTarget / ResolveRenderDepthTarget (resource resolution)
+	StatePrep,     // GetGraphicsPrograms: PrepareProgram of the vertex and pixel stage (register read)
+	StateGet,      // ...ProgramCache::Get calls in total (lookup + pickup + permutation match)
+	StateLookup,   // ...Get: program key build and entry lookup
+	StateSwap,     // ...Get: moving a picked-up walk's resources into the entry
+	StateFree,     // ...Get: releasing the walk job (its vectors free on this thread)
 	Count
 };
 

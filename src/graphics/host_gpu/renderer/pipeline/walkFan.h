@@ -232,11 +232,22 @@ public:
 	[[nodiscard]] uint32_t Running() const;
 	// Waits until every submitted job has finished (shutdown, tests).
 	void Quiesce();
+	// KYTY_FAN_DEFERFREE (default on): the recorder hands a used job here and a worker frees it
+	// (a job owns several vectors; freeing them cost the recorder ~4 ms per Astro Bot frame).
+	// False: the graveyard is full or the switch is off; the caller frees it.
+	[[nodiscard]] bool Retire(std::shared_ptr<WalkJob>& job);
+	[[nodiscard]] static bool DeferFreeEnabled();
 
 	static constexpr uint32_t kMaxWorkers = 4;
 
 private:
 	void Run(uint32_t index, const std::stop_token& stop);
+
+	void DrainGrave();
+	static constexpr size_t               kMaxGrave = 512;
+	std::mutex                            m_grave_mutex;
+	std::vector<std::shared_ptr<WalkJob>> m_grave;
+	std::atomic<uint32_t>                 m_grave_hint {0};
 
 	mutable std::mutex                    m_mutex;
 	std::condition_variable_any           m_work;

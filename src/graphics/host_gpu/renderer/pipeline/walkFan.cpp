@@ -173,6 +173,38 @@ void WalkPool::SubmitBatch(std::vector<std::shared_ptr<WalkJob>>& jobs) {
 	}
 }
 
+bool WalkPool::DeferFreeEnabled() {
+	static const bool on = [] {
+		const char* v = std::getenv("KYTY_FAN_DEFERFREE");
+		return v == nullptr || std::strcmp(v, "0") != 0;
+	}();
+	return on;
+}
+
+bool WalkPool::Retire(std::shared_ptr<WalkJob>& job) {
+	if (!job || !DeferFreeEnabled() || m_grave_hint.load(std::memory_order_relaxed) >= kMaxGrave) {
+		return false;
+	}
+	std::unique_lock lock(m_grave_mutex, std::try_to_lock);
+	if (!lock.owns_lock()) {
+		return false; // a worker is draining: free here rather than wait
+	}
+	m_grave.push_back(std::move(job));
+	m_grave_hint.store(static_cast<uint32_t>(m_grave.size()), std::memory_order_relaxed);
+	return true;
+}
+
+void WalkPool::DrainGrave() {
+	if (m_grave_hint.load(std::memory_order_relaxed) == 0) return;
+	std::vector<std::shared_ptr<WalkJob>> dead;
+	{
+		std::lock_guard lock(m_grave_mutex);
+		dead.swap(m_grave);
+		m_grave_hint.store(0, std::memory_order_relaxed);
+	}
+	dead.clear(); // frees here, on the worker
+}
+
 void WalkPool::Resize(uint32_t workers) {
 	workers = std::clamp<uint32_t>(workers, 1u, kMaxWorkers);
 	if (workers == m_threads.size()) return;
@@ -241,6 +273,7 @@ void WalkPool::Run(uint32_t index, const std::stop_token& stop) {
 #endif
 	for (;;) {
 		std::shared_ptr<WalkJob> job;
+		DrainGrave();
 		// KYTY_PIPE_SPIN: the front submits the next item's jobs within microseconds.
 		(void)PipeSpin::SpinFor(PipeSpin::Cached(), [&] {
 			return m_queued_hint.load(std::memory_order_acquire) != 0 || stop.stop_requested();
