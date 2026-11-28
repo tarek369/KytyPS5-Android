@@ -7,15 +7,15 @@ import android.graphics.Typeface
 /**
  * Visual system of the launcher. Colours, type scale, radii and spacing are adapted from CapyPS5's
  * Compose theme (github.com/Ghael-V/CapyPS5, GPL-2.0): near-black blue surfaces, white text with a
- * grey hierarchy, one electric-blue accent, pill buttons and soft 12 dp cards. Every colour, size and
+ * grey hierarchy, one accent (KytyPS5 teal, from the app icon star), pill buttons and soft 12 dp cards. Every colour, size and
  * spacing used by the launcher UI is defined here.
  */
 object Theme {
     // Surfaces, darkest to lightest.
-    val INK = Color.parseColor("#07090E")
-    val PANEL = Color.parseColor("#11141C")
-    val RAISED = Color.parseColor("#1A1F2B")
-    val RAISED_PRESSED = Color.parseColor("#262D3D")
+    val INK = Color.parseColor("#060B14")
+    val PANEL = Color.parseColor("#0F1620")
+    val RAISED = Color.parseColor("#172030")
+    val RAISED_PRESSED = Color.parseColor("#22304A")
     /** Hairline outline: white at 13 %. */
     val LINE = Color.parseColor("#22FFFFFF")
     /** Translucent chip / secondary button fill: white at 20 %. */
@@ -30,11 +30,11 @@ object Theme {
     val TEXT_FAINT = Color.parseColor("#5E6778")
 
     // Accent (selection, primary action, focus) and status colours.
-    val ACCENT = Color.parseColor("#3D8BFF")
-    val ACCENT_PRESSED = Color.parseColor("#2F6FD6")
-    val ACCENT_SOFT = Color.parseColor("#333D8BFF")
-    val ON_ACCENT = Color.WHITE
-    val FOCUS_RING = Color.WHITE
+    val ACCENT = Color.parseColor("#5FF0D4")
+    val ACCENT_PRESSED = Color.parseColor("#3FCDB2")
+    val ACCENT_SOFT = Color.parseColor("#335FF0D4")
+    val ON_ACCENT = Color.parseColor("#04201B")
+    val FOCUS_RING = ACCENT
     val GOOD = Color.parseColor("#4ADE80")
     val CAUTION = Color.parseColor("#FACC15")
     val DANGER = Color.parseColor("#F87171")
@@ -51,9 +51,9 @@ object Theme {
     const val SCREEN_Y = 18
 
     // Shape and sizing (dp).
-    const val RADIUS_S = 8
-    const val RADIUS_M = 12
-    const val RADIUS_TILE = 14
+    const val RADIUS_S = 10
+    const val RADIUS_M = 16
+    const val RADIUS_TILE = 20
     const val RADIUS_L = 20
     const val RADIUS_PILL = 100
     const val BORDER = 1
@@ -75,13 +75,19 @@ object Theme {
     const val TEXT_BODY = 13f
     const val TEXT_CAPTION = 11f
     const val TEXT_SECTION = 10f
-    const val TRACKING_CAPS = 0.05f
-    const val TRACKING_DISPLAY = -0.02f
+    const val TRACKING_CAPS = 0.08f
+    const val TRACKING_DISPLAY = 0.01f
 
     // Motion (ms).
     const val PRESS_MS = 90L
     const val FADE_MS = 220L
     const val TILE_ANIM_MS = 200L
+
+    /** Soft night sky behind the launcher: deep blue at the top fading into the ink surface. */
+    fun nightSky(): android.graphics.drawable.GradientDrawable = android.graphics.drawable.GradientDrawable(
+        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(Color.parseColor("#0E2036"), Color.parseColor("#09111D"), INK),
+    )
 
     /** Platform sans (Roboto), as in CapyPS5's Material typography. */
     val DISPLAY: Typeface = Typeface.create("sans-serif", Typeface.BOLD)

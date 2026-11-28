@@ -83,7 +83,7 @@ class MainActivity : Activity(), SettingsHost, LibraryActions, FirstRunActions {
         crashReports = CrashReports(this)
         nav.push { key -> settingsScreen?.onNav(key) ?: library.onNav(key) }
         root = FrameLayout(this).apply {
-            setBackgroundColor(Theme.INK)
+            background = Theme.nightSky()
             setOnApplyWindowInsetsListener { view, insets ->
                 val bars = insets.getInsets(WindowInsets.Type.systemBars())
                 view.setPadding(bars.left, bars.top, bars.right, bars.bottom)

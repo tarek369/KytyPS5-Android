@@ -290,11 +290,11 @@ class TouchControllerView(
         const val TOUCHPAD_RADIUS = 0.167f
         // CapyPS5's controller colours.
         val IDLE_FILL = Color.argb(0x66, 0x22, 0x2A, 0x3A)
-        val PRESSED_FILL = Color.argb(0x99, 0x44, 0x66, 0xAA)
+        val PRESSED_FILL = Color.argb(0x99, 0x1E, 0x7F, 0x74)
         val STICK_FILL = Color.argb(0x44, 0x22, 0x2A, 0x3A)
         val KNOB_FILL = Color.argb(0x99, 0xAA, 0xBB, 0xDD)
         val IDLE_STROKE = Color.argb(0x44, 0xFF, 0xFF, 0xFF)
-        val PRESSED_COLOR = Color.rgb(0x00, 0xE5, 0xFF)
+        val PRESSED_COLOR = Color.rgb(0x5F, 0xF0, 0xD4)
         val TOUCHPAD_LABEL = Color.argb(0x88, 0xFF, 0xFF, 0xFF)
         val SELECTION = Color.rgb(255, 196, 0)
         val CROSS_COLOR = Color.rgb(0x41, 0x69, 0xE1)
