@@ -2,16 +2,13 @@ package com.kytyps5.android
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.graphics.Color
 import android.graphics.Rect
-import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.TextView
 import com.kytyps5.android.diagnostics.CrashReports
 import com.kytyps5.android.diagnostics.LiveKnobsFile
 import com.kytyps5.android.hud.PerformanceHud
@@ -54,29 +51,16 @@ class GameOverlays(
     private val bridge = GamepadBridge(SdlPadSink)
     private val store = OverlayProfileStore(File(activity.filesDir, OverlayProfileStore.DIRECTORY_NAME))
     private val controller = TouchControllerView(activity) { bridge.update(it) }
-    private val editor = ControllerEditor(activity, controller, store, config.gamePath) { menuButton.visibility = View.VISIBLE }
+    private val editor = ControllerEditor(activity, controller, store, config.gamePath) { }
     private val performanceHud = PerformanceHud(activity)
     private val knobs = LiveKnobsFile(activity.filesDir)
     private var hudWanted = config.hud
     private var opacityPercent = config.controlsOpacity
-    private val menuButton = TextView(activity).apply {
-        text = "⋯"
-        textSize = 22f
-        gravity = Gravity.CENTER
-        setTextColor(Color.WHITE)
-        alpha = 0.7f
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(Color.argb(120, 0, 0, 0))
-        }
-        setOnClickListener { openMenu() }
-    }
     private val pauseMenu = PauseMenu(activity, config.title, LiveState(), PauseActions(
         resume = { closeMenu() },
         editControls = {
             closeMenu()
             setControllerVisible(true)
-            menuButton.visibility = View.GONE
             editor.open()
         },
         saveLog = ::saveLog,
@@ -85,17 +69,13 @@ class GameOverlays(
 
     val root: View = FrameLayout(activity).apply {
         addView(controller, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        // Top-left corner just below L2/L1: game titles and HUDs are usually centred at the top.
+        // Top-left corner, as in CapyPS5 ("60 FPS 16.6 ms"); the controls sit at the bottom and top centre.
         addView(performanceHud.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply {
-            val metrics = activity.resources.displayMetrics
-            topMargin = (minOf(metrics.widthPixels, metrics.heightPixels) * HUD_TOP_FRACTION).toInt()
-            leftMargin = 12.dp
+            topMargin = HUD_TOP_DP.dp
+            leftMargin = HUD_LEFT_DP.dp
         })
         addView(editor.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
             topMargin = 8.dp
-        })
-        addView(menuButton, FrameLayout.LayoutParams(40.dp, 40.dp, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-            bottomMargin = 6.dp
         })
         addView(edgeStrip(), FrameLayout.LayoutParams(EDGE_WIDTH.dp, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START))
         addView(pauseMenu.root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -106,6 +86,7 @@ class GameOverlays(
     init {
         KytyVirtualPad.install()
         controller.layout = store.load(config.gamePath).layout
+        controller.onMenu = ::openMenu
         controller.alpha = opacityPercent / PERCENT
         setControllerVisible(config.touchControls && !hasPhysicalGamepad())
         performanceHud.view.visibility = if (hudWanted) View.VISIBLE else View.GONE
@@ -210,7 +191,8 @@ class GameOverlays(
     }
 
     private companion object {
-        const val HUD_TOP_FRACTION = 0.13f
+        const val HUD_TOP_DP = 8
+        const val HUD_LEFT_DP = 12
         const val EDGE_WIDTH = 28
         const val SWIPE_OPEN = 72
         const val PERCENT = 100f

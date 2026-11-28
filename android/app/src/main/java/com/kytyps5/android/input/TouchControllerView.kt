@@ -1,4 +1,8 @@
 /*
+ * Look (small translucent dark controls with thin light outlines, cyan pressed state, coloured face
+ * symbols, round D-pad arrows) and default placement follow CapyPS5's on-screen DualSense
+ * (CapyPS5 project, GPL-2.0).
+ *
  * Multi-touch handling (one owner control per pointer, sticks/D-pad tracking their finger until it
  * lifts) follows the Dolphin/Vita3K InputOverlay and RPCSX PadOverlay designs (GPL-2.0-or-later /
  * GPL-2.0); controls are drawn as vectors instead of bitmaps.
@@ -53,6 +57,9 @@ class TouchControllerView(
     var onSelectionChanged: (OverlayControl?) -> Unit = {}
     var onLayoutEdited: (OverlayLayout) -> Unit = {}
 
+    /** The menu control was pressed (play mode only). */
+    var onMenu: () -> Unit = {}
+
     private var boxes: Map<OverlayControl, ControlBox> = emptyMap()
     private val touches = LinkedHashMap<Int, Touch>()
     private var state = PadState.NEUTRAL
@@ -104,6 +111,7 @@ class TouchControllerView(
                 if (control != null) {
                     touches[event.getPointerId(i)] = Touch(control, event.getX(i), event.getY(i))
                     performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    if (control == OverlayControl.MENU) post { onMenu() }
                 }
             }
             MotionEvent.ACTION_MOVE -> for (i in 0 until event.pointerCount) {
@@ -171,50 +179,42 @@ class TouchControllerView(
 
     private fun isPressed(control: OverlayControl): Boolean = touches.values.any { it.control == control }
 
-    private fun base(canvas: Canvas, box: ControlBox, pressed: Boolean, alpha: Int, round: Boolean) {
-        fill.color = if (pressed) PRESSED_FILL else IDLE_FILL
-        fill.alpha = alpha * (if (pressed) 3 else 2) / 3
-        stroke.color = Color.WHITE
-        stroke.alpha = alpha
-        stroke.strokeWidth = box.height * 0.04f
+    private fun paint(paint: Paint, color: Int, alpha: Int) {
+        paint.color = color
+        paint.alpha = Color.alpha(color) * alpha / OPAQUE
+    }
+
+    private fun base(canvas: Canvas, box: ControlBox, pressed: Boolean, alpha: Int, radius: Float) {
+        paint(fill, if (pressed) PRESSED_FILL else IDLE_FILL, alpha)
+        paint(stroke, if (pressed) PRESSED_COLOR else IDLE_STROKE, alpha)
+        stroke.strokeWidth = resources.displayMetrics.density
         rect.set(box.left, box.top, box.right, box.bottom)
-        if (round) {
-            canvas.drawOval(rect, fill)
-            canvas.drawOval(rect, stroke)
-        } else {
-            val r = box.height / 2f
-            canvas.drawRoundRect(rect, r, r, fill)
-            canvas.drawRoundRect(rect, r, r, stroke)
-        }
+        canvas.drawRoundRect(rect, radius, radius, fill)
+        canvas.drawRoundRect(rect, radius, radius, stroke)
     }
 
     private fun drawFaceButton(canvas: Canvas, control: OverlayControl, box: ControlBox, pressed: Boolean, alpha: Int) {
-        base(canvas, box, pressed, alpha, round = true)
+        base(canvas, box, pressed, alpha, box.height / 2f)
         val r = box.width * 0.26f
         val cx = box.centerX
         val cy = box.centerY
-        stroke.strokeWidth = box.width * 0.07f
-        stroke.alpha = alpha
+        stroke.strokeWidth = box.width * 0.09f
+        val symbol = when (control) {
+            OverlayControl.CROSS -> CROSS_COLOR
+            OverlayControl.CIRCLE -> CIRCLE_COLOR
+            OverlayControl.SQUARE -> SQUARE_COLOR
+            OverlayControl.TRIANGLE -> TRIANGLE_COLOR
+            else -> Color.WHITE
+        }
+        paint(stroke, if (pressed) PRESSED_COLOR else symbol, alpha)
         when (control) {
             OverlayControl.CROSS -> {
-                stroke.color = CROSS_COLOR
-                stroke.alpha = alpha
                 canvas.drawLine(cx - r, cy - r, cx + r, cy + r, stroke)
                 canvas.drawLine(cx - r, cy + r, cx + r, cy - r, stroke)
             }
-            OverlayControl.CIRCLE -> {
-                stroke.color = CIRCLE_COLOR
-                stroke.alpha = alpha
-                canvas.drawCircle(cx, cy, r, stroke)
-            }
-            OverlayControl.SQUARE -> {
-                stroke.color = SQUARE_COLOR
-                stroke.alpha = alpha
-                canvas.drawRect(cx - r * 0.85f, cy - r * 0.85f, cx + r * 0.85f, cy + r * 0.85f, stroke)
-            }
+            OverlayControl.CIRCLE -> canvas.drawCircle(cx, cy, r, stroke)
+            OverlayControl.SQUARE -> canvas.drawRect(cx - r * 0.85f, cy - r * 0.85f, cx + r * 0.85f, cy + r * 0.85f, stroke)
             OverlayControl.TRIANGLE -> {
-                stroke.color = TRIANGLE_COLOR
-                stroke.alpha = alpha
                 path.reset()
                 path.moveTo(cx, cy - r)
                 path.lineTo(cx + r * 0.95f, cy + r * 0.7f)
@@ -222,67 +222,82 @@ class TouchControllerView(
                 path.close()
                 canvas.drawPath(path, stroke)
             }
-            else -> label(canvas, control.label, box, alpha)
+            OverlayControl.MENU -> {
+                stroke.strokeWidth = box.width * 0.07f
+                listOf(-r * 0.6f, 0f, r * 0.6f).forEach { dy -> canvas.drawLine(cx - r * 0.8f, cy + dy, cx + r * 0.8f, cy + dy, stroke) }
+            }
+            else -> label(canvas, control.label, box, pressed, alpha)
         }
     }
 
     private fun drawPill(canvas: Canvas, control: OverlayControl, box: ControlBox, pressed: Boolean, alpha: Int) {
-        base(canvas, box, pressed, alpha, round = false)
-        label(canvas, control.label, box, alpha)
+        val touchpad = control == OverlayControl.TOUCHPAD
+        // The touchpad is a rounded rectangle (16 dp radius on a 96 dp tall pad); the rest are pills.
+        base(canvas, box, pressed, alpha, if (touchpad) box.height * TOUCHPAD_RADIUS else box.height / 2f)
+        label(canvas, control.label, box, pressed, alpha, dim = touchpad)
     }
 
-    private fun label(canvas: Canvas, value: String, box: ControlBox, alpha: Int) {
-        text.color = Color.WHITE
-        text.alpha = alpha
+    private fun label(canvas: Canvas, value: String, box: ControlBox, pressed: Boolean, alpha: Int, dim: Boolean = false) {
+        paint(text, if (pressed) PRESSED_COLOR else if (dim) TOUCHPAD_LABEL else Color.WHITE, alpha)
         text.textSize = minOf(box.height * 0.42f, box.width * 0.9f / value.length.coerceAtLeast(2) * 1.7f)
         canvas.drawText(value, box.centerX, box.centerY - (text.ascent() + text.descent()) / 2f, text)
     }
 
+    /** Four round arrow buttons around the centre, as in CapyPS5; hit testing is still the thirds rule. */
     private fun drawDpad(canvas: Canvas, box: ControlBox, alpha: Int) {
         val third = box.width / 3f
         val arms = listOf(
-            PadButton.UP to RectF(box.left + third, box.top, box.right - third, box.top + third * 1.1f),
-            PadButton.DOWN to RectF(box.left + third, box.bottom - third * 1.1f, box.right - third, box.bottom),
-            PadButton.LEFT to RectF(box.left, box.top + third, box.left + third * 1.1f, box.bottom - third),
-            PadButton.RIGHT to RectF(box.right - third * 1.1f, box.top + third, box.right, box.bottom - third),
+            Triple(PadButton.UP, box.centerX, box.top + third / 2f),
+            Triple(PadButton.DOWN, box.centerX, box.bottom - third / 2f),
+            Triple(PadButton.LEFT, box.left + third / 2f, box.centerY),
+            Triple(PadButton.RIGHT, box.right - third / 2f, box.centerY),
         )
-        stroke.color = Color.WHITE
-        stroke.alpha = alpha
-        stroke.strokeWidth = box.height * 0.015f
-        arms.forEach { (direction, arm) ->
+        arms.forEach { (direction, cx, cy) ->
             val pressed = direction in state.buttons
-            fill.color = if (pressed) PRESSED_FILL else IDLE_FILL
-            fill.alpha = alpha * (if (pressed) 3 else 2) / 3
-            canvas.drawRoundRect(arm, third * 0.15f, third * 0.15f, fill)
-            canvas.drawRoundRect(arm, third * 0.15f, third * 0.15f, stroke)
+            base(canvas, ControlBox(cx, cy, third, third), pressed, alpha, third / 2f)
+            paint(fill, if (pressed) PRESSED_COLOR else Color.WHITE, alpha)
+            val a = third * 0.2f
+            path.reset()
+            when (direction) {
+                PadButton.UP -> { path.moveTo(cx, cy - a); path.lineTo(cx + a, cy + a); path.lineTo(cx - a, cy + a) }
+                PadButton.DOWN -> { path.moveTo(cx, cy + a); path.lineTo(cx + a, cy - a); path.lineTo(cx - a, cy - a) }
+                PadButton.LEFT -> { path.moveTo(cx - a, cy); path.lineTo(cx + a, cy - a); path.lineTo(cx + a, cy + a) }
+                else -> { path.moveTo(cx + a, cy); path.lineTo(cx - a, cy - a); path.lineTo(cx - a, cy + a) }
+            }
+            path.close()
+            canvas.drawPath(path, fill)
         }
     }
 
     private fun drawStick(canvas: Canvas, control: OverlayControl, box: ControlBox, alpha: Int) {
         val radius = box.width / 2f
-        fill.color = IDLE_FILL
-        fill.alpha = alpha / 2
-        stroke.color = Color.WHITE
-        stroke.alpha = alpha
-        stroke.strokeWidth = box.width * 0.02f
+        paint(fill, STICK_FILL, alpha)
+        paint(stroke, IDLE_STROKE, alpha)
+        stroke.strokeWidth = 2f
         canvas.drawCircle(box.centerX, box.centerY, radius, fill)
         canvas.drawCircle(box.centerX, box.centerY, radius, stroke)
         val touch = touches.values.lastOrNull { it.control == control }
         val (kx, ky) = touch?.let { PadGeometry.knobOffset(it.x - box.centerX, it.y - box.centerY, radius * 0.6f) } ?: (0f to 0f)
-        fill.color = if (touch != null) PRESSED_FILL else KNOB_FILL
-        fill.alpha = alpha
-        canvas.drawCircle(box.centerX + kx, box.centerY + ky, radius * 0.4f, fill)
-        canvas.drawCircle(box.centerX + kx, box.centerY + ky, radius * 0.4f, stroke)
+        paint(fill, KNOB_FILL, alpha)
+        canvas.drawCircle(box.centerX + kx, box.centerY + ky, radius * KNOB_RATIO, fill)
     }
 
     private companion object {
-        val IDLE_FILL = Color.rgb(20, 20, 24)
-        val PRESSED_FILL = Color.rgb(230, 230, 235)
-        val KNOB_FILL = Color.rgb(60, 60, 68)
+        const val OPAQUE = 255
+        const val KNOB_RATIO = 0.42f
+        const val TOUCHPAD_RADIUS = 0.167f
+        // CapyPS5's controller colours.
+        val IDLE_FILL = Color.argb(0x66, 0x22, 0x2A, 0x3A)
+        val PRESSED_FILL = Color.argb(0x99, 0x44, 0x66, 0xAA)
+        val STICK_FILL = Color.argb(0x44, 0x22, 0x2A, 0x3A)
+        val KNOB_FILL = Color.argb(0x99, 0xAA, 0xBB, 0xDD)
+        val IDLE_STROKE = Color.argb(0x44, 0xFF, 0xFF, 0xFF)
+        val PRESSED_COLOR = Color.rgb(0x00, 0xE5, 0xFF)
+        val TOUCHPAD_LABEL = Color.argb(0x88, 0xFF, 0xFF, 0xFF)
         val SELECTION = Color.rgb(255, 196, 0)
-        val CROSS_COLOR = Color.rgb(124, 178, 232)
-        val CIRCLE_COLOR = Color.rgb(255, 102, 102)
-        val SQUARE_COLOR = Color.rgb(232, 149, 200)
-        val TRIANGLE_COLOR = Color.rgb(64, 224, 176)
+        val CROSS_COLOR = Color.rgb(0x41, 0x69, 0xE1)
+        val CIRCLE_COLOR = Color.rgb(0xFF, 0x45, 0x00)
+        val SQUARE_COLOR = Color.rgb(0xFF, 0x69, 0xB4)
+        val TRIANGLE_COLOR = Color.rgb(0x00, 0xFF, 0x7F)
     }
 }

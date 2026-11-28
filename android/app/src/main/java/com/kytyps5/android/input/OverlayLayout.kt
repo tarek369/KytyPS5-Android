@@ -20,22 +20,29 @@ enum class OverlayControl(
     val defaultX: Float,
     val defaultY: Float,
     val defaultSize: Float,
+    val defaultVisible: Boolean = true,
 ) {
-    DPAD(ControlKind.DPAD, "D-pad", 0.12f, 0.45f, 0.28f),
-    LEFT_STICK(ControlKind.STICK, "Left stick", 0.28f, 0.78f, 0.28f),
-    RIGHT_STICK(ControlKind.STICK, "Right stick", 0.71f, 0.78f, 0.28f),
-    TRIANGLE(ControlKind.BUTTON, "Triangle", 0.89f, 0.31f, 0.115f),
-    CROSS(ControlKind.BUTTON, "Cross", 0.89f, 0.59f, 0.115f),
-    SQUARE(ControlKind.BUTTON, "Square", 0.83f, 0.45f, 0.115f),
-    CIRCLE(ControlKind.BUTTON, "Circle", 0.95f, 0.45f, 0.115f),
-    L1(ControlKind.SHOULDER, "L1", 0.17f, 0.08f, 0.10f),
-    L2(ControlKind.TRIGGER, "L2", 0.06f, 0.08f, 0.10f),
-    R1(ControlKind.SHOULDER, "R1", 0.83f, 0.08f, 0.10f),
-    R2(ControlKind.TRIGGER, "R2", 0.94f, 0.08f, 0.10f),
-    L3(ControlKind.BUTTON, "L3", 0.43f, 0.93f, 0.08f),
-    R3(ControlKind.BUTTON, "R3", 0.57f, 0.93f, 0.08f),
-    OPTIONS(ControlKind.PILL, "OPTIONS", 0.66f, 0.07f, 0.08f),
-    TOUCHPAD(ControlKind.PILL, "TOUCH PAD", 0.50f, 0.07f, 0.08f),
+    // Default layout after CapyPS5's on-screen DualSense (github.com/Ghael-V/CapyPS5, GPL-2.0): small
+    // controls hugging the bottom corners so the game stays visible, shoulders just above the sticks,
+    // Create / touchpad / Options / menu centred at the top.
+    DPAD(ControlKind.DPAD, "D-pad", 0.067f, 0.888f, 0.13f),
+    LEFT_STICK(ControlKind.STICK, "Left stick", 0.17f, 0.891f, 0.127f),
+    RIGHT_STICK(ControlKind.STICK, "Right stick", 0.823f, 0.891f, 0.127f),
+    TRIANGLE(ControlKind.BUTTON, "Triangle", 0.93f, 0.84f, 0.04f),
+    CROSS(ControlKind.BUTTON, "Cross", 0.93f, 0.928f, 0.04f),
+    SQUARE(ControlKind.BUTTON, "Square", 0.896f, 0.884f, 0.04f),
+    CIRCLE(ControlKind.BUTTON, "Circle", 0.964f, 0.884f, 0.04f),
+    L1(ControlKind.SHOULDER, "L1", 0.095f, 0.789f, 0.05f),
+    L2(ControlKind.TRIGGER, "L2", 0.04f, 0.789f, 0.05f),
+    R1(ControlKind.SHOULDER, "R1", 0.905f, 0.789f, 0.05f),
+    R2(ControlKind.TRIGGER, "R2", 0.96f, 0.789f, 0.05f),
+    L3(ControlKind.BUTTON, "L3", 0.43f, 0.93f, 0.05f, defaultVisible = false),
+    R3(ControlKind.BUTTON, "R3", 0.57f, 0.93f, 0.05f, defaultVisible = false),
+    CREATE(ControlKind.PILL, "CREATE", 0.36f, 0.034f, 0.043f),
+    TOUCHPAD(ControlKind.PILL, "TOUCHPAD", 0.481f, 0.069f, 0.102f),
+    OPTIONS(ControlKind.PILL, "OPTIONS", 0.603f, 0.034f, 0.043f),
+    /** Opens the in-game menu instead of pressing a pad button. */
+    MENU(ControlKind.BUTTON, "Menu", 0.654f, 0.034f, 0.04f),
     ;
 
     /** The pad button this control presses (sticks/D-pad report through axes and directions). */
@@ -50,7 +57,8 @@ enum class OverlayControl(
             L3 -> PadButton.L3
             R3 -> PadButton.R3
             OPTIONS -> PadButton.OPTIONS
-            TOUCHPAD -> PadButton.TOUCHPAD
+            // CapyPS5 sends Create as the pad's Select button; the touchpad press does the same here.
+            TOUCHPAD, CREATE -> PadButton.TOUCHPAD
             else -> null
         }
 
@@ -61,7 +69,7 @@ enum class OverlayControl(
             else -> null
         }
 
-    val defaultPlacement: ControlPlacement get() = ControlPlacement(defaultX, defaultY, 1f, true)
+    val defaultPlacement: ControlPlacement get() = ControlPlacement(defaultX, defaultY, 1f, defaultVisible)
 }
 
 data class ControlPlacement(val x: Float, val y: Float, val scale: Float, val visible: Boolean) {
@@ -102,7 +110,7 @@ data class OverlayLayout(
 
     companion object {
         const val VERSION = 1
-        const val DEFAULT_OPACITY = 0.5f
+        const val DEFAULT_OPACITY = 0.65f
         const val MIN_OPACITY = 0.1f
         val DEFAULT = OverlayLayout()
 
@@ -116,7 +124,7 @@ data class OverlayLayout(
                     x = obj.optDouble("x", control.defaultX.toDouble()).toFloat(),
                     y = obj.optDouble("y", control.defaultY.toDouble()).toFloat(),
                     scale = obj.optDouble("scale", 1.0).toFloat(),
-                    visible = obj.optBoolean("visible", true),
+                    visible = obj.optBoolean("visible", control.defaultVisible),
                 ).normalized()
             }.toMap()
             OverlayLayout(placements).withOpacity(root.optDouble("opacity", DEFAULT_OPACITY.toDouble()).toFloat())

@@ -41,10 +41,10 @@ class PerformanceHud(context: Context) {
         val pad = (6 * resources.displayMetrics.density).toInt()
         setPadding(pad, pad / 2, pad, pad / 2)
         background = GradientDrawable().apply {
-            setColor(Color.argb(140, 0, 0, 0))
+            setColor(Color.argb(0xB3, 0, 0, 0))
             cornerRadius = 8f * resources.displayMetrics.density
         }
-        text = HudFormatter.lines(HudSample()).joinToString("\n")
+        text = HudStyler.render(HudSample())
     }
 
     val isRunning: Boolean get() = thread != null
@@ -64,7 +64,7 @@ class PerformanceHud(context: Context) {
             handler.post { Log.i(TAG, "HUD sensors: ${sensors.describe()}") }
             handler.post(object : Runnable {
                 override fun run() {
-                    val lines = HudFormatter.lines(sample()).joinToString("\n")
+                    val lines = HudStyler.render(sample())
                     main.post { view.text = lines }
                     handler.postDelayed(this, INTERVAL_MS)
                 }
