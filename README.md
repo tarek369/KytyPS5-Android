@@ -114,6 +114,9 @@ so in the pull request and describe how you tested.
 - [libadrenotools](https://github.com/bylaws/libadrenotools): custom driver loading on Android.
 - [SDL3](https://github.com/libsdl-org/SDL): windowing, input and audio.
 - [shadPS4](https://github.com/shadps4-emu/shadPS4): a reference for PS4/PS5 GPU and memory behaviour.
+- [AstroHybrid](https://github.com/imnotsharingmyname/pcportastrobot) by imnotsharingmyname: the Astro Bot
+  game patches (faster lighting, fixed 1080p, crash guards, cloth clamp), real-time game speed and several
+  renderer fixes in our Astro Bot preset are ported from it.
 
 ## License
 
