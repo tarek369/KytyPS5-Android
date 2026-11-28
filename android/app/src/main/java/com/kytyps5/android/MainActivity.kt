@@ -77,7 +77,7 @@ class MainActivity : Activity(), SettingsHost, LibraryActions, FirstRunActions {
         presets = GamePresets(this, settings)
         layouts = OverlayProfileStore(File(filesDir, OverlayProfileStore.DIRECTORY_NAME))
         launcher = LaunchCoordinator(this, settings, drivers, presets)
-        covers = CoverLoader(targetPx = dp(Theme.CARD_COVER))
+        covers = CoverLoader(targetPx = dp(Theme.TILE_SELECTED))
         heroArt = CoverLoader(targetPx = HERO_ART_PX)
         crashReports = CrashReports(this)
         nav.push { key -> settingsScreen?.onNav(key) ?: library.onNav(key) }

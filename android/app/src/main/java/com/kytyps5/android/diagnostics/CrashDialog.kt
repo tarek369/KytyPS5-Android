@@ -25,10 +25,11 @@ object CrashDialog {
             addView(result)
         }
         return ModalDialog(activity, "The game closed because of an error")
+            .titleColor(Theme.DANGER)
             .content(content)
-            .secondary("Close")
-            .primary("Share") { share(activity, reports, finding, result); false }
             .primary("Save log") { save(reports, finding, result); false }
+            .primary("Share") { share(activity, reports, finding, result); false }
+            .secondary("Close")
             .onDismiss { reports.dismiss() }
             .show()
     }
@@ -38,7 +39,7 @@ object CrashDialog {
 
     private fun save(reports: CrashReports, finding: CrashFinding, result: TextView) {
         reports.saveToDownloads(finding).fold(
-            onSuccess = { result.setTextColor(Theme.ACCENT); result.text = "Saved to $it" },
+            onSuccess = { result.setTextColor(Theme.GOOD); result.text = "Saved to $it" },
             onFailure = { result.setTextColor(Theme.DANGER); result.text = "Could not save the log: ${it.message}" },
         )
     }

@@ -12,8 +12,7 @@ import com.kytyps5.android.diagnostics.LiveKnobs
 import com.kytyps5.android.ui.Shapes
 import com.kytyps5.android.ui.Shapes.asTarget
 import com.kytyps5.android.ui.OptionRow
-import com.kytyps5.android.ui.Segment
-import com.kytyps5.android.ui.SegmentedControl
+import com.kytyps5.android.ui.Icons
 import com.kytyps5.android.ui.Text
 import com.kytyps5.android.ui.Theme
 import com.kytyps5.android.ui.dp
@@ -98,15 +97,15 @@ class PauseMenu(
 
     private fun buildBar(): View {
         val entries = listOf(
-            Triple("▶", "Resume", actions.resume),
-            Triple("≡", "Settings", ::showPanel),
-            Triple("✎", "Edit controls", actions.editControls),
-            Triple("↓", "Save log") { status.text = actions.saveLog() },
-            Triple("✕", "Quit game", actions.quit),
+            Triple(R.drawable.ic_play, "Resume", actions.resume),
+            Triple(R.drawable.ic_tune, "Settings", ::showPanel),
+            Triple(R.drawable.ic_gamepad, "Edit controls", actions.editControls),
+            Triple(R.drawable.ic_download, "Save log") { status.text = actions.saveLog() },
+            Triple(R.drawable.ic_close, "Quit game", actions.quit),
         )
-        entries.forEachIndexed { index, (glyph, label, action) ->
+        entries.forEachIndexed { index, (icon, label, action) ->
             val danger = index == entries.lastIndex
-            tiles.addView(tile(glyph, label, danger, action), LinearLayout.LayoutParams(activity.dp(TILE_WIDTH), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            tiles.addView(tile(icon, label, danger, action), LinearLayout.LayoutParams(activity.dp(TILE_WIDTH), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 if (index > 0) marginStart = activity.dp(Theme.SPACE_S)
             })
         }
@@ -130,14 +129,16 @@ class PauseMenu(
         }
     }
 
-    private fun tile(glyph: String, label: String, danger: Boolean, action: () -> Unit): View =
+    private fun tile(icon: Int, label: String, danger: Boolean, action: () -> Unit): View =
         LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             minimumHeight = activity.dp(TILE_HEIGHT)
             val color = if (danger) Theme.DANGER else Theme.TEXT
-            addView(TextView(activity).apply { text = glyph; textSize = GLYPH_SP; setTextColor(color); gravity = Gravity.CENTER })
-            addView(Text.body(activity, label, color).apply { gravity = Gravity.CENTER; typeface = Theme.BODY_MEDIUM })
+            addView(Icons.view(activity, icon, color, GLYPH_DP))
+            addView(Text.body(activity, label, color).apply { gravity = Gravity.CENTER; typeface = Theme.SEMIBOLD }, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = activity.dp(Theme.SPACE_XS) })
             asTarget(Shapes.interactive(activity, Theme.RAISED, Theme.RAISED_PRESSED, Theme.RADIUS_M, Theme.LINE, Theme.BORDER))
             setOnClickListener { action() }
         }
@@ -152,10 +153,10 @@ class PauseMenu(
             addView(OptionRow.toggle(activity, "Performance HUD", "FPS, frame time, GPU load and temperatures.", live.hudVisible) { live.hudVisible = it })
             addView(OptionRow.toggle(activity, "Touch controls", "Shows the on-screen controller.", live.controlsVisible) { live.controlsVisible = it })
             addView(
-                OptionRow.option(
+                OptionRow.choice(
                     activity, "Touch controls opacity", "Applies at once and is remembered.",
-                    SegmentedControl(activity, OPACITIES.map { Segment("$it%", it) }, nearest(live.controlsOpacity)) { live.controlsOpacity = it },
-                ),
+                    OPACITIES.map { "$it%" to it }, nearest(live.controlsOpacity),
+                ) { live.controlsOpacity = it },
             )
             addView(OptionRow.sectionHeader(activity, "Live knobs"))
             addView(knobToggle("Frame generation (experimental)", "Inserts generated frames. Needs a build with frame generation.", LiveKnobs.KEY_FRAMEGEN))
@@ -178,7 +179,7 @@ class PauseMenu(
         const val PANEL_WIDTH = 380
         const val TILE_WIDTH = 124
         const val TILE_HEIGHT = 84
-        const val GLYPH_SP = 24f
+        const val GLYPH_DP = 24
         val OPACITIES = listOf(100, 75, 50, 25)
     }
 }

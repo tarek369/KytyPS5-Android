@@ -8,7 +8,10 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.kytyps5.android.LauncherSettings
+import android.graphics.Color
+import com.kytyps5.android.R
 import com.kytyps5.android.ui.Buttons
+import com.kytyps5.android.ui.Icons
 import com.kytyps5.android.ui.ModalDialog
 import com.kytyps5.android.ui.Shapes
 import com.kytyps5.android.ui.Shapes.asTarget
@@ -44,7 +47,7 @@ class SettingsScreen(
     fun rebuildPanel(keepScroll: Boolean = true) {
         val scrollY = if (keepScroll) scroller.scrollY else 0
         panel.removeAllViews()
-        panel.addView(Text.display(activity, current.title), gap(Theme.SPACE_S))
+        panel.addView(Text.title(activity, current.title), gap(Theme.SPACE_XS, bottom = Theme.SPACE_M))
         panel.addView(current.build(tabEnv()))
         scroller.post { scroller.scrollTo(0, scrollY) }
     }
@@ -107,77 +110,89 @@ class SettingsScreen(
     )
 
     private fun build(): View {
-        val body = LinearLayout(activity).apply {
-            orientation = if (activity.isWide()) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-            addView(rail(), if (activity.isWide()) {
+        val wide = activity.isWide()
+        val side = activity.dp(PANEL_PAD)
+        panel.setPadding(side, activity.dp(Theme.SPACE_M), side, activity.dp(Theme.SPACE_L))
+        val right = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(scroller, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(bottomBar())
+        }
+        selectTab(current)
+        railItems[current]?.post { focusRail() }
+        val screen = LinearLayout(activity).apply {
+            orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            setBackgroundColor(Theme.INK)
+            addView(rail(wide), if (wide) {
                 LinearLayout.LayoutParams(activity.dp(Theme.RAIL_WIDTH), ViewGroup.LayoutParams.MATCH_PARENT)
             } else {
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             })
-            addView(scroller, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).also {
-                if (!activity.isWide()) { it.width = ViewGroup.LayoutParams.MATCH_PARENT; it.height = 0; it.weight = 1f }
+            addView(right, if (wide) {
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            } else {
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             })
+            alpha = 0f
+            animate().alpha(1f).setDuration(Theme.FADE_MS).start()
         }
-        val side = panelSidePadding()
-        panel.setPadding(side, activity.dp(Theme.SPACE_L), side, activity.dp(Theme.SPACE_L))
-        selectTab(current)
-        railItems[current]?.post { focusRail() }
-        return LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Theme.INK)
-            addView(header())
-            addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-            addView(bottomBar())
-        }
+        return screen
     }
 
+    /** Back arrow with "Settings" (or the game's name), as at the top of CapyPS5's settings list. */
     private fun header(): View {
         val title = (scope as? SettingsScope.Game)?.game?.title ?: "Settings"
-        val subtitle = if (scope is SettingsScope.Game) "Changes here apply to this game only." else "Defaults for every game."
+        val subtitle = if (scope is SettingsScope.Game) "Changes here apply to this game only." else null
+        val back = Icons.view(activity, R.drawable.ic_back, Theme.TEXT, BACK_DP).apply {
+            contentDescription = "Back"
+            setOnClickListener { requestClose() }
+        }
         val texts = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             addView(Text.oneLine(Text.title(activity, title)))
-            addView(Text.description(activity, subtitle))
+            subtitle?.let { addView(Text.description(activity, it)) }
         }
         return LinearLayout(activity).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Theme.PANEL)
-            val pad = activity.dp(Theme.SPACE_L)
-            setPadding(pad, activity.dp(Theme.SPACE_M), pad, activity.dp(Theme.SPACE_M))
+            setPadding(activity.dp(Theme.SPACE_M), activity.dp(Theme.SPACE_L - 4), activity.dp(Theme.SPACE_M), activity.dp(Theme.SPACE_M))
+            addView(back, LinearLayout.LayoutParams(activity.dp(BACK_DP), activity.dp(BACK_DP)).apply { marginEnd = activity.dp(Theme.SPACE_S + 4) })
             addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
     }
 
-    private fun rail(): View {
+    private fun rail(wide: Boolean): View {
         val items = LinearLayout(activity).apply {
-            orientation = if (activity.isWide()) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-            val pad = activity.dp(Theme.SPACE_M)
-            setPadding(pad, pad, pad, pad)
+            orientation = if (wide) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            val pad = activity.dp(Theme.SPACE_S)
+            setPadding(pad, 0, pad, pad)
         }
         tabs.forEach { tab ->
             val item = railItem(tab)
             railItems[tab] = item
             items.addView(item, LinearLayout.LayoutParams(
-                if (activity.isWide()) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT,
+                if (wide) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply {
-                if (activity.isWide()) bottomMargin = activity.dp(Theme.SPACE_S) else marginEnd = activity.dp(Theme.SPACE_S)
-            })
+            ).apply { if (wide) bottomMargin = activity.dp(2) else marginEnd = activity.dp(Theme.SPACE_XS) })
         }
-        val container: View = if (activity.isWide()) ScrollView(activity).apply { addView(items) }
+        val list: View = if (wide) ScrollView(activity).apply { addView(items) }
         else HorizontalScrollView(activity).apply { isHorizontalScrollBarEnabled = false; addView(items) }
-        container.setBackgroundColor(Theme.PANEL)
-        return container
+        return LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Theme.PANEL)
+            addView(header())
+            addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, if (wide) 0 else ViewGroup.LayoutParams.WRAP_CONTENT, if (wide) 1f else 0f))
+        }
     }
 
+    /** One entry of the tab list: icon, then the name; the open tab sits on a lighter surface. */
     private fun railItem(tab: SettingsTab) = TextView(activity).apply {
         text = tab.title
-        textSize = Theme.TEXT_BODY
-        typeface = Theme.BODY_MEDIUM
+        textSize = Theme.TEXT_OPTION
+        typeface = Theme.SEMIBOLD
         gravity = Gravity.CENTER_VERTICAL
         minHeight = activity.dp(Theme.TARGET_MIN)
-        val pad = activity.dp(Theme.SPACE_M)
-        setPadding(pad, 0, pad, 0)
+        Icons.start(this, tab.icon, Theme.TEXT_DIM, RAIL_ICON_DP, RAIL_ICON_GAP)
+        setPadding(activity.dp(Theme.SPACE_M), activity.dp(Theme.SPACE_S), activity.dp(Theme.SPACE_L), activity.dp(Theme.SPACE_S))
         setOnClickListener { selectTab(tab) }
         // D-pad and stick moves over the tab list show that tab straight away.
         setOnFocusChangeListener { _, hasFocus -> if (hasFocus && current != tab) selectTab(tab) }
@@ -186,9 +201,14 @@ class SettingsScreen(
     private fun selectTab(tab: SettingsTab) {
         current = tab
         railItems.forEach { (item, view) ->
-            val selected = item == tab
-            view.setTextColor(if (selected) Theme.ACCENT else Theme.TEXT_DIM)
-            view.asTarget(Shapes.interactive(activity, if (selected) Theme.RAISED else Theme.PANEL, Theme.RAISED_PRESSED, Theme.RADIUS_M, selected = selected))
+            val on = item == tab
+            val tint = if (on) Theme.TEXT else Theme.TEXT_DIM
+            view.setTextColor(tint)
+            Icons.start(view, item.icon, tint, RAIL_ICON_DP, RAIL_ICON_GAP)
+            view.asTarget(Shapes.interactive(
+                activity, if (on) Theme.RAISED else Color.TRANSPARENT, Theme.RAISED, Theme.RADIUS_S,
+                ringColor = Theme.ACCENT, ringDp = Theme.BORDER,
+            ))
         }
         rebuildPanel(keepScroll = false)
     }
@@ -199,9 +219,9 @@ class SettingsScreen(
         val apply = Buttons.primary(activity, "Apply") { apply() }
         return LinearLayout(activity).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Theme.PANEL)
+            setBackgroundColor(Theme.INK)
             val pad = activity.dp(Theme.SPACE_M)
-            setPadding(pad, pad, pad, pad)
+            setPadding(activity.dp(PANEL_PAD), pad, activity.dp(PANEL_PAD), pad)
             addView(restore)
             addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
             addView(cancel, gap(0, end = Theme.SPACE_S))
@@ -240,15 +260,16 @@ class SettingsScreen(
             .show()
     }
 
-    private fun panelSidePadding(): Int {
-        val metrics = activity.resources.displayMetrics
-        val railPx = if (activity.isWide()) activity.dp(Theme.RAIL_WIDTH) else 0
-        val free = metrics.widthPixels - railPx - activity.dp(Theme.PANEL_MAX_WIDTH)
-        return maxOf(activity.dp(Theme.SPACE_L), free / 2)
-    }
-
-    private fun gap(topDp: Int, end: Int = 0) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+    private fun gap(topDp: Int, end: Int = 0, bottom: Int = 0) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
         topMargin = activity.dp(topDp)
         marginEnd = activity.dp(end)
+        bottomMargin = activity.dp(bottom)
+    }
+
+    private companion object {
+        const val PANEL_PAD = 28
+        const val BACK_DP = 24
+        const val RAIL_ICON_DP = 20
+        const val RAIL_ICON_GAP = 14
     }
 }

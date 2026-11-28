@@ -5,31 +5,40 @@ import android.graphics.Color
 import android.graphics.Typeface
 
 /**
- * Visual system of the launcher: a night-console palette (ink blue-black surfaces, one cool teal
- * accent, amber for caution) and a condensed-sans / plain-sans type pair. Every colour, size and
+ * Visual system of the launcher. Colours, type scale, radii and spacing are adapted from CapyPS5's
+ * Compose theme (github.com/Ghael-V/CapyPS5, GPL-2.0): near-black blue surfaces, white text with a
+ * grey hierarchy, one electric-blue accent, pill buttons and soft 12 dp cards. Every colour, size and
  * spacing used by the launcher UI is defined here.
  */
 object Theme {
     // Surfaces, darkest to lightest.
-    val INK = Color.parseColor("#0A0D13")
-    val PANEL = Color.parseColor("#111621")
-    val RAISED = Color.parseColor("#182030")
-    val RAISED_PRESSED = Color.parseColor("#223049")
-    val LINE = Color.parseColor("#27324A")
+    val INK = Color.parseColor("#07090E")
+    val PANEL = Color.parseColor("#11141C")
+    val RAISED = Color.parseColor("#1A1F2B")
+    val RAISED_PRESSED = Color.parseColor("#262D3D")
+    /** Hairline outline: white at 13 %. */
+    val LINE = Color.parseColor("#22FFFFFF")
+    /** Translucent chip / secondary button fill: white at 20 %. */
+    val CHIP = Color.parseColor("#33FFFFFF")
+    val CHIP_PRESSED = Color.parseColor("#4DFFFFFF")
+    /** Dialog card. */
+    val DIALOG = Color.parseColor("#151821")
 
     // Text.
-    val TEXT = Color.parseColor("#EAEEF6")
-    val TEXT_DIM = Color.parseColor("#9AA6BC")
-    val TEXT_FAINT = Color.parseColor("#66728A")
+    val TEXT = Color.parseColor("#F1F3F7")
+    val TEXT_DIM = Color.parseColor("#9AA3B5")
+    val TEXT_FAINT = Color.parseColor("#5E6778")
 
     // Accent (selection, primary action, focus) and status colours.
-    val ACCENT = Color.parseColor("#45D8BE")
-    val ACCENT_PRESSED = Color.parseColor("#2FB59E")
-    val ON_ACCENT = Color.parseColor("#04120F")
-    val FOCUS_RING = Color.parseColor("#F4FBFF")
-    val CAUTION = Color.parseColor("#F2B54A")
-    val DANGER = Color.parseColor("#FF7070")
-    val SCRIM = Color.parseColor("#B2000000")
+    val ACCENT = Color.parseColor("#3D8BFF")
+    val ACCENT_PRESSED = Color.parseColor("#2F6FD6")
+    val ACCENT_SOFT = Color.parseColor("#333D8BFF")
+    val ON_ACCENT = Color.WHITE
+    val FOCUS_RING = Color.WHITE
+    val GOOD = Color.parseColor("#4ADE80")
+    val CAUTION = Color.parseColor("#FACC15")
+    val DANGER = Color.parseColor("#F87171")
+    val SCRIM = Color.parseColor("#CC07090E")
 
     // Spacing (dp).
     const val SPACE_XS = 4
@@ -37,43 +46,53 @@ object Theme {
     const val SPACE_M = 16
     const val SPACE_L = 24
     const val SPACE_XL = 40
+    /** Screen edge padding of the library (tablet). */
+    const val SCREEN_X = 32
+    const val SCREEN_Y = 18
 
     // Shape and sizing (dp).
-    const val RADIUS_S = 10
-    const val RADIUS_M = 16
-    const val RADIUS_L = 22
+    const val RADIUS_S = 8
+    const val RADIUS_M = 12
+    const val RADIUS_TILE = 14
+    const val RADIUS_L = 20
+    const val RADIUS_PILL = 100
     const val BORDER = 1
-    const val FOCUS_BORDER = 3
-    const val TARGET_MIN = 56
-    const val RAIL_WIDTH = 248
-    const val HERO_COVER = 300
-    const val CARD_COVER = 168
+    const val FOCUS_BORDER = 2
+    const val TILE_BORDER = 3
+    const val TARGET_MIN = 44
+    const val RAIL_WIDTH = 260
+    const val TILE_SMALL = 88
+    const val TILE_SELECTED = 128
+    const val TILE_GAP = 14
+    const val DIALOG_MAX_WIDTH = 560
     const val WIDE_LAYOUT_DP = 720
     const val PANEL_MAX_WIDTH = 760
 
-    // Type scale (sp).
-    const val TEXT_DISPLAY = 34f
-    const val TEXT_TITLE = 22f
-    const val TEXT_SECTION = 13f
+    // Type scale (sp), CapyPS5's Material 3 scale.
+    const val TEXT_DISPLAY = 30f
+    const val TEXT_TITLE = 20f
     const val TEXT_OPTION = 15f
-    const val TEXT_BODY = 16f
-    const val TEXT_CAPTION = 13f
-    const val TRACKING_CAPS = 0.08f
-    const val TRACKING_DISPLAY = -0.01f
+    const val TEXT_BODY = 13f
+    const val TEXT_CAPTION = 11f
+    const val TEXT_SECTION = 10f
+    const val TRACKING_CAPS = 0.05f
+    const val TRACKING_DISPLAY = -0.02f
 
-    // Motion (ms): one quick state change, nothing decorative.
+    // Motion (ms).
     const val PRESS_MS = 90L
+    const val FADE_MS = 220L
+    const val TILE_ANIM_MS = 200L
 
-    /** Condensed face for titles and option names. */
-    val DISPLAY: Typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-    val LABEL: Typeface = Typeface.create("sans-serif-condensed", Typeface.NORMAL)
+    /** Platform sans (Roboto), as in CapyPS5's Material typography. */
+    val DISPLAY: Typeface = Typeface.create("sans-serif", Typeface.BOLD)
+    val SEMIBOLD: Typeface = Typeface.create(Typeface.DEFAULT, 600, false)
     val BODY: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-    val BODY_MEDIUM: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    val BODY_MEDIUM: Typeface = SEMIBOLD
     val MONO: Typeface = Typeface.MONOSPACE
 }
 
 /** dp to px for the current display. */
 fun Context.dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-/** Layout width class used to choose between the tablet split view and the stacked phone layout. */
+/** Layout width class used to choose between the tablet layout and the stacked phone layout. */
 fun Context.isWide(): Boolean = resources.configuration.screenWidthDp >= Theme.WIDE_LAYOUT_DP

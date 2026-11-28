@@ -4,8 +4,6 @@ import android.app.Activity
 import android.view.View
 import com.kytyps5.android.LauncherSettings
 import com.kytyps5.android.ui.OptionRow
-import com.kytyps5.android.ui.Segment
-import com.kytyps5.android.ui.SegmentedControl
 
 /**
  * Everything a settings tab needs to draw itself and report edits: the current [draft], the
@@ -33,10 +31,9 @@ class TabEnv(
         global: T,
         onChange: (T?) -> Unit,
     ): View {
-        val segments = values.map { Segment<T?>(label(it), it) }
-        val all = if (isGame) listOf(Segment<T?>("Global (${label(global)})", null)) + segments else segments
-        val control = SegmentedControl(activity, all, selected, onChange)
-        return OptionRow.option(activity, title, description, control)
+        val entries = values.map<T, Pair<String, T?>> { label(it) to it }
+        val all = if (isGame) listOf<Pair<String, T?>>("Global (${label(global)})" to null) + entries else entries
+        return OptionRow.choice(activity, title, description, all, selected, onChange)
     }
 
     /** On/off option. Game scope offers Global / On / Off; global scope a plain switch row. */

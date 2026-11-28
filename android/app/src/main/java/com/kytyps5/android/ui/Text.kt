@@ -6,22 +6,20 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.widget.TextView
 
-/** Text styles of the type scale. */
+/** Text styles of the type scale (CapyPS5's Material 3 scale: 30 / 20 / 15 / 13 / 11 sp). */
 object Text {
     fun display(context: Context, text: String) = styled(context, text, Theme.TEXT_DISPLAY, Theme.TEXT, Theme.DISPLAY).apply {
         letterSpacing = Theme.TRACKING_DISPLAY
     }
 
-    fun title(context: Context, text: String) = styled(context, text, Theme.TEXT_TITLE, Theme.TEXT, Theme.DISPLAY)
+    fun title(context: Context, text: String, color: Int = Theme.TEXT) =
+        styled(context, text, Theme.TEXT_TITLE, color, Theme.SEMIBOLD)
 
-    /** UPPERCASE option / section name, as in the settings panel. */
-    fun option(context: Context, text: String) =
-        styled(context, text.uppercase(), Theme.TEXT_OPTION, Theme.TEXT, Theme.DISPLAY).apply {
-            letterSpacing = Theme.TRACKING_CAPS
-        }
+    /** Option / row name: 15 sp semibold. */
+    fun option(context: Context, text: String) = styled(context, text, Theme.TEXT_OPTION, Theme.TEXT, Theme.SEMIBOLD)
 
     fun section(context: Context, text: String) =
-        styled(context, text.uppercase(), Theme.TEXT_SECTION, Theme.ACCENT, Theme.DISPLAY).apply {
+        styled(context, text.uppercase(), Theme.TEXT_SECTION, Theme.TEXT_DIM, Theme.SEMIBOLD).apply {
             letterSpacing = Theme.TRACKING_CAPS
         }
 
@@ -33,7 +31,8 @@ object Text {
             setLineSpacing(0f, LINE_SPACING)
         }
 
-    fun mono(context: Context, text: String, color: Int = Theme.TEXT_DIM) = styled(context, text, Theme.TEXT_CAPTION, color, Theme.MONO)
+    fun mono(context: Context, text: String, color: Int = Theme.TEXT_DIM) =
+        styled(context, text, Theme.TEXT_CAPTION, color, Theme.MONO)
 
     fun oneLine(view: TextView): TextView = view.apply {
         maxLines = 1

@@ -5,8 +5,6 @@ import android.widget.LinearLayout
 import com.kytyps5.android.ui.Buttons
 import com.kytyps5.android.settings.options.OptionTab
 import com.kytyps5.android.ui.OptionRow
-import com.kytyps5.android.ui.Segment
-import com.kytyps5.android.ui.SegmentedControl
 
 /** On-screen controller and the performance HUD. */
 object ControlsTab {
@@ -33,12 +31,10 @@ object ControlsTab {
         addView(layoutOption(env))
     }
 
-    private fun opacityOption(env: TabEnv): View = OptionRow.option(
+    private fun opacityOption(env: TabEnv): View = OptionRow.choice(
         env.activity, "Touch controls opacity", "How solid the on-screen buttons look. Can also be changed from the in-game menu.",
-        SegmentedControl(env.activity, OPACITIES.map { Segment("$it%", it) }, nearest(env.draft.controlsOpacity)) { value ->
-            env.edit { it.copy(controlsOpacity = value) }
-        },
-    )
+        OPACITIES.map { "$it%" to it }, nearest(env.draft.controlsOpacity),
+    ) { value -> env.edit { it.copy(controlsOpacity = value) } }
 
     private fun nearest(value: Int): Int = OPACITIES.minByOrNull { kotlin.math.abs(it - value) } ?: OPACITIES.first()
 

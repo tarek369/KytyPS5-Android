@@ -8,23 +8,31 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.ScrollView
 
-/** Themed dialog: title, scrolling content and a button row built from [Buttons], so it matches the rest of the launcher. */
+/**
+ * Themed dialog after CapyPS5's: a dark rounded card, a 20 sp title ([titleColor] red for errors), the
+ * content, then the buttons left-aligned with the blue primary pill(s) first and the grey ones after.
+ */
 class ModalDialog(private val activity: Activity, private val title: String) {
     private var content: View? = null
-    private val actions = mutableListOf<(Dialog) -> View>()
+    private var titleColor = Theme.TEXT
+    private val primaries = mutableListOf<(Dialog) -> View>()
+    private val secondaries = mutableListOf<(Dialog) -> View>()
     private var dismissed: () -> Unit = {}
 
     fun content(view: View) = apply { content = view }
 
+    fun titleColor(color: Int) = apply { titleColor = color }
+
     fun primary(text: String, onClick: (Dialog) -> Boolean) = apply {
-        actions += { dialog -> Buttons.primary(activity, text) { if (onClick(dialog)) dialog.dismiss() } }
+        primaries += { dialog -> Buttons.primary(activity, text) { if (onClick(dialog)) dialog.dismiss() } }
     }
 
     fun secondary(text: String, onClick: (Dialog) -> Unit = {}) = apply {
-        actions += { dialog -> Buttons.secondary(activity, text) { onClick(dialog); dialog.dismiss() } }
+        secondaries += { dialog -> Buttons.secondary(activity, text) { onClick(dialog); dialog.dismiss() } }
     }
 
     /** Runs when the dialog closes by any route (button, Back, controller B or tapping outside). */
@@ -33,11 +41,14 @@ class ModalDialog(private val activity: Activity, private val title: String) {
     fun show(): Dialog {
         val dialog = Dialog(activity, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        dialog.setContentView(build(dialog))
+        val view = build(dialog)
+        dialog.setContentView(view)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(0))
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(DIM)
             val width = (activity.resources.displayMetrics.widthPixels * WIDTH_FRACTION).toInt()
-            setLayout(minOf(width, activity.dp(Theme.PANEL_MAX_WIDTH)), ViewGroup.LayoutParams.WRAP_CONTENT)
+            setLayout(minOf(width, activity.dp(Theme.DIALOG_MAX_WIDTH)), ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         // A dialog window gets key events itself: B and Escape close it like Back does (CapyPS5 treats B as Back everywhere).
         dialog.setOnKeyListener { d, keyCode, event ->
@@ -46,14 +57,16 @@ class ModalDialog(private val activity: Activity, private val title: String) {
             closes
         }
         dialog.setOnDismissListener { dismissed() }
+        view.alpha = 0f
         dialog.show()
+        view.animate().alpha(1f).setDuration(Theme.FADE_MS).start()
         return dialog
     }
 
     private fun build(dialog: Dialog): View {
         val buttons = LinearLayout(activity).apply {
-            gravity = Gravity.END
-            actions.forEachIndexed { index, make ->
+            gravity = Gravity.START
+            (primaries + secondaries).forEachIndexed { index, make ->
                 addView(make(dialog), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     if (index > 0) marginStart = activity.dp(Theme.SPACE_S)
                 })
@@ -62,10 +75,10 @@ class ModalDialog(private val activity: Activity, private val title: String) {
         val body = ScrollView(activity).apply { content?.let { addView(it) } }
         return LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            background = Shapes.rounded(activity, Theme.PANEL, Theme.RADIUS_L, Theme.LINE, Theme.BORDER)
+            background = Shapes.rounded(activity, Theme.DIALOG, Theme.RADIUS_L, Theme.LINE, Theme.BORDER)
             val pad = activity.dp(Theme.SPACE_L)
             setPadding(pad, pad, pad, pad)
-            addView(Text.title(activity, title))
+            addView(Text.title(activity, title, titleColor))
             addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
                 topMargin = activity.dp(Theme.SPACE_M)
                 bottomMargin = activity.dp(Theme.SPACE_M)
@@ -76,6 +89,7 @@ class ModalDialog(private val activity: Activity, private val title: String) {
 
     companion object {
         private const val WIDTH_FRACTION = 0.9f
+        private const val DIM = 0.55f
 
         fun message(activity: Activity, title: String, text: String, button: String = "OK") {
             ModalDialog(activity, title)
