@@ -1,0 +1,36 @@
+{
+ "id": "PPSA21567",
+ "version": "*",
+ "process": "eboot.bin",
+ "name": "Astro Bot out1080 (byte-pattern patches): fixed 1080p internal + 1920x1080 output resolution",
+ "mods": [
+  {
+   "name": "Fixed 1080p: dynamic resolution locked to level 0",
+   "enabled": true,
+   "memory": [
+    {
+     "pattern": "440373084489730C",
+     "patch": "4531F690"
+    }
+   ]
+  },
+  {
+   "name": "Output resolution 3840x2160 -> 1920x1080 (default output size constants)",
+   "enabled": true,
+   "memory": [
+    {
+     "pattern": "48B8000F000070080000BF50000000",
+     "patch": "48B88007000038040000"
+    },
+    {
+     "pattern": "48B8000F000070080000C605",
+     "patch": "48B88007000038040000"
+    },
+    {
+     "pattern": "48B8000F000070080000C5F81185D0",
+     "patch": "48B88007000038040000"
+    }
+   ]
+  }
+ ]
+}

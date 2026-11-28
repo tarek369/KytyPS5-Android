@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 2,
+  "id": "out1080",
+  "name": "Output 1080p (fixed 1080p + 1920x1080 output buffers)",
+  "description": "Locks dynamic resolution to 1920x1080 and shrinks the 3840x2160 flip/output buffers to 1920x1080, cutting the 4K post-processing and upscale passes. Found by byte pattern; skipped and logged when not found. Only one game-patch preset can be on.",
+  "launch": {
+    "env": {
+      "KYTY_GAME_SPEED": "1"
+    },
+    "gamePatch": "astro_out1080.json"
+  }
+}

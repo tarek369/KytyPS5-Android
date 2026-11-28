@@ -1850,8 +1850,18 @@ KYTY_SYSV_ABI int VideoOutGetOutputStatus(int handle, VideoOutOutputStatus* stat
 	                         (attribute & 0x20000000) != 0;
 	ctx->mutex.Lock();
 	// Primary output reports 4K unless param.json Video-out Info enables resolution detection.
+	// KYTY_VIDEOOUT_1080=1 answers 1080p regardless of param.json / window size, so games that
+	// size their output buffers from this query pick 1920x1080 instead of 3840x2160.
+	static const bool force_1080 = [] {
+		const char* env = std::getenv("KYTY_VIDEOOUT_1080");
+		return env != nullptr && env[0] != '\0' && env[0] != '0';
+	}();
 	status->resolution =
-	    ((attribute3 & 4) != 0 && ctx->width < 3840 && ctx->height < 2160 ? 1u : 2u);
+	    (force_1080 || ((attribute3 & 4) != 0 && ctx->width < 3840 && ctx->height < 2160) ? 1u
+	                                                                                      : 2u);
+	LOGF("\t GetOutputStatus: resolution = %u (force_1080 = %d, attribute3 = 0x%x, window %ux%u)\n",
+	     status->resolution, force_1080 ? 1 : 0, static_cast<unsigned>(attribute3), ctx->width,
+	     ctx->height);
 	status->dynamicRange = hdr_allowed && DriverState().IsHdrSupported() ? 2u : 1u;
 	status->refreshRate =
 	    (ctx->output_mode == VIDEO_OUT_OUTPUT_MODE_119_88HZ || Config::GetVblankFrequency() >= 119
