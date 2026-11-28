@@ -1769,7 +1769,12 @@ ShaderProgram PipelineCache::GetComputeProgram(const HW::ComputeShaderInfo& regs
 	    m_graphics.GetPhysicalDeviceProperties().limits.maxComputeSharedMemorySize;
 	uint32_t          push_data_cursor = 0;
 	// The dispatch's results feed the game: it waits for its program.
-	return m_program_cache->Get(params, input_info, push_data_cursor, false);
+	auto program = m_program_cache->Get(params, input_info, push_data_cursor, false);
+	// HW_ID2 reads are translated with the graphics compute queue's values, and the module is
+	// shared with the async queues.
+	EXIT_NOT_IMPLEMENTED(program && input_info.async_compute && input_info.stage.program != nullptr &&
+	                     input_info.stage.program->info.reads_queue_id);
+	return program;
 }
 
 bool PipelineStaticParameters::operator==(const PipelineStaticParameters& other) const noexcept {

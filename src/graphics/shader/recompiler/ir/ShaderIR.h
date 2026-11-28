@@ -687,6 +687,7 @@ struct ShaderInfo {
 	// the recompiler when the program allows it; 1 = one guest workgroup per host workgroup).
 	uint32_t                        group_pack                    = 1;
 	bool                            float64                       = false;
+	bool                            reads_queue_id                = false; // HW_ID2 QUEUE or ME.
 	// Filled by the SPIR-V emitter: a Mesh stage emitted as a compute shader (mesh emulation).
 	bool                            mesh_emulation                = false;
 	BarycentricEmulation            barycentric_emulation;
