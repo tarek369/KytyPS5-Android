@@ -64,7 +64,12 @@ class LibraryTopBar(
 
     /** Highlights tab [index]: white for the selected one, grey for the others. */
     fun setActive(index: Int) {
-        tabViews.forEachIndexed { i, view -> view.setTextColor(if (i == index) Theme.TEXT else Theme.TEXT_FAINT) }
+        tabViews.forEachIndexed { i, view ->
+            view.setTextColor(if (i == index) Theme.TEXT else Theme.TEXT_FAINT)
+            // Signature: a small teal star marks the selected tab.
+            if (i == index) Icons.start(view, R.drawable.ic_sparkle, Theme.ACCENT, TAB_STAR_DP, Theme.SPACE_XS + 2)
+            else view.setCompoundDrawablesRelative(null, null, null, null)
+        }
     }
 
     /** Lights the controller icon when a gamepad is connected. */
@@ -122,6 +127,7 @@ class LibraryTopBar(
 
     private companion object {
         const val ICON_DP = 22
+        const val TAB_STAR_DP = 14
         const val LOGO_DP = 36
         const val WORDMARK_GAP = 24
         const val TAB_GAP = 14

@@ -118,11 +118,9 @@ class SettingsScreen(
             addView(scroller, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
             addView(bottomBar())
         }
-        selectTab(current)
-        railItems[current]?.post { focusRail() }
         val screen = LinearLayout(activity).apply {
             orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-            setBackgroundColor(Theme.INK)
+            background = Theme.nightSky()
             addView(rail(wide), if (wide) {
                 LinearLayout.LayoutParams(activity.dp(Theme.RAIL_WIDTH), ViewGroup.LayoutParams.MATCH_PARENT)
             } else {
@@ -136,6 +134,9 @@ class SettingsScreen(
             alpha = 0f
             animate().alpha(1f).setDuration(Theme.FADE_MS).start()
         }
+        // After the rail exists, so the open tab is highlighted from the start.
+        selectTab(current)
+        railItems[current]?.post { focusRail() }
         return screen
     }
 
@@ -204,7 +205,7 @@ class SettingsScreen(
             val on = item == tab
             val tint = if (on) Theme.TEXT else Theme.TEXT_DIM
             view.setTextColor(tint)
-            Icons.start(view, item.icon, tint, RAIL_ICON_DP, RAIL_ICON_GAP)
+            Icons.start(view, if (on) R.drawable.ic_sparkle else item.icon, if (on) Theme.ACCENT else tint, RAIL_ICON_DP, RAIL_ICON_GAP)
             view.asTarget(Shapes.interactive(
                 activity, if (on) Theme.RAISED else Color.TRANSPARENT, Theme.RAISED, Theme.RADIUS_S,
                 ringColor = Theme.ACCENT, ringDp = Theme.BORDER,
