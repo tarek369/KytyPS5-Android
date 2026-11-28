@@ -36,10 +36,20 @@ object OverlayGeometry {
             }
     }
 
+    /**
+     * CREATE/OPTIONS pill height over the touchpad height at default scale: the pills are 0.75 of
+     * their default size tall, the touchpad is as tall as its (larger) default size. Text sized
+     * from this ratio comes out the same as the CREATE/OPTIONS labels.
+     */
+    val TOUCHPAD_TEXT_HEIGHT_RATIO: Float =
+        OverlayControl.CREATE.defaultSize * PILL_HEIGHT_FACTOR / OverlayControl.TOUCHPAD.defaultSize
+
+    private const val PILL_HEIGHT_FACTOR = 0.75f
+
     private fun shapeOf(control: OverlayControl, size: Float): Pair<Float, Float> = when (control.kind) {
         ControlKind.BUTTON, ControlKind.DPAD, ControlKind.STICK -> size to size
         ControlKind.SHOULDER, ControlKind.TRIGGER -> size * 1.3f to size * 0.7f
-        ControlKind.PILL -> if (control == OverlayControl.TOUCHPAD) size * 2.3f to size else size * 1.8f to size * 0.75f
+        ControlKind.PILL -> if (control == OverlayControl.TOUCHPAD) size * 2.3f to size else size * 1.8f to size * PILL_HEIGHT_FACTOR
     }
 
     /**

@@ -109,6 +109,62 @@ void TestOffEnvelope() {
 	Check(!step.generate, "max_generated 0 generates nothing");
 }
 
+// Astro Bot on the tablet: about 11 flips/s on a 60 Hz vblank, 5.45 ticks apart. This used to be
+// taken for a pause (gap > 4 ticks), so nothing was ever generated.
+void TestSlowGameGenerates() {
+	FrameGenPacer pacer;
+	const uint64_t gap = PERIOD * 109 / 20; // 5.45 ticks
+	uint64_t       now = 1000;
+	FrameGenPacer::Step step {};
+	for (int i = 0; i < 6; i++) {
+		step = pacer.OnGuestFrame(now, FREQ, 60, 2);
+		now += gap;
+	}
+	Check(pacer.SmoothedInterval() > 0.0, "a 5.45 tick interval is a frame rate, not a pause");
+	Check(step.generate && std::fabs(step.t - 1.0f / 3.0f) < 1e-6f, "G(1/3) on the flip tick");
+	// 5 ticks / (2 + 1) shows = stride 1: G(2/3) at once, then C, then idle ticks show nothing.
+	const auto second = pacer.OnIdleTick();
+	Check(second.generate && std::fabs(second.t - 2.0f / 3.0f) < 1e-6f, "then G(2/3)");
+	const auto last = pacer.OnIdleTick();
+	Check(!last.generate && !last.wait && !pacer.Pending(), "then C");
+}
+
+void TestSlowGameSpreadsShows() {
+	uint64_t next  = 0;
+	auto     pacer = Settled(6, 2, next); // 6 ticks, 3 shows: one every 2 ticks
+	const auto first = pacer.OnGuestFrame(next, FREQ, 60, 2);
+	Check(first.generate && !first.wait, "G(1/3) on the flip tick");
+	Check(pacer.OnIdleTick().wait, "one tick of waiting");
+	const auto second = pacer.OnIdleTick();
+	Check(second.generate && std::fabs(second.t - 2.0f / 3.0f) < 1e-6f, "G(2/3) two ticks later");
+	Check(pacer.OnIdleTick().wait, "waiting again");
+	const auto c = pacer.OnIdleTick();
+	Check(!c.generate && !c.wait && !pacer.Pending(), "C two ticks later");
+	Check(!pacer.OnIdleTick().generate, "nothing more until the next flip");
+}
+
+void TestSkipReasons() {
+	FrameGenPacer pacer;
+	Check(pacer.OnGuestFrame(1000, FREQ, 60, 2).skip == FrameGenPacer::Skip::NoInterval,
+	      "first frame has no interval");
+	uint64_t next  = 0;
+	auto     full  = Settled(1, 2, next);
+	Check(full.OnGuestFrame(next, FREQ, 60, 2).skip == FrameGenPacer::Skip::FullRate,
+	      "vblank rate game");
+	auto zero = Settled(3, 2, next);
+	Check(zero.OnGuestFrame(next, FREQ, 60, 0).skip == FrameGenPacer::Skip::MaxZero,
+	      "framegen_max 0");
+	auto ok = Settled(3, 2, next);
+	Check(ok.OnGuestFrame(next, FREQ, 60, 2).skip == FrameGenPacer::Skip::None, "generated");
+}
+
+void TestGapBeyondThirtyTicksIsAPause() {
+	uint64_t next  = 0;
+	auto     pacer = Settled(2, 2, next);
+	(void)pacer.OnGuestFrame(next + PERIOD * 31, FREQ, 60, 2);
+	Check(pacer.SmoothedInterval() == 0.0, "31 ticks is a pause");
+}
+
 } // namespace
 
 int main() {
@@ -120,6 +176,10 @@ int main() {
 	TestPauseDoesNotPoisonAverage();
 	TestResetAndFirstFrame();
 	TestOffEnvelope();
+	TestSlowGameGenerates();
+	TestSlowGameSpreadsShows();
+	TestSkipReasons();
+	TestGapBeyondThirtyTicksIsAPause();
 	if (g_failures != 0) {
 		std::fprintf(stderr, "%d check(s) failed\n", g_failures);
 		return 1;

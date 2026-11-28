@@ -17,6 +17,7 @@
 #include "common/timer.h"
 #include "graphics/presentation/frameGen.h"
 #include "graphics/presentation/frameGenPacer.h"
+#include "graphics/presentation/frameGenStats.h"
 #include "graphics/presentation/postProcess.h"
 #include "graphics/presentation/presentFxConfig.h"
 #include "graphics/presentation/presenter.h"
@@ -467,6 +468,8 @@ struct Presenter::Impl {
 	// CapyPS5 Framegen. The generator exists only while the knob is on.
 	std::unique_ptr<FrameGenerator> frame_gen;
 	FrameGenPacer                   pacer;
+	FrameGenStats                   fg_stats;
+	void                            ReportFrameGen();
 	bool                            frame_gen_on          = false; // the knob, as last read
 	bool                            frame_gen_unsupported = false; // disabled for good (logged)
 };
@@ -1202,7 +1205,13 @@ bool Presenter::PresentGenerated() {
 		return false;
 	}
 	const auto step = impl.pacer.OnIdleTick();
+	if (step.wait) {
+		impl.fg_stats.wait_ticks++;
+		return false; // the previous frame stays up until the next scheduled show
+	}
+	impl.fg_stats.idle_presented++;
 	impl.Present(&step);
+	impl.ReportFrameGen();
 	return true;
 }
 
@@ -1241,7 +1250,17 @@ bool Presenter::Impl::EnsureFrameGen() {
 	return true;
 }
 
+void Presenter::Impl::ReportFrameGen() {
+	fg_stats.interval_ticks = pacer.SmoothedInterval() /
+	    (static_cast<double>(Common::Timer::QueryPerformanceFrequency()) /
+	     static_cast<double>(std::max(Config::GetVblankFrequency(), 1u)));
+	if (const auto line = fg_stats.TakeReport(SDL_GetTicks()); !line.empty()) {
+		LOGF("%s\n", line.c_str());
+	}
+}
+
 void Presenter::Impl::ResetFrameGen() {
+	fg_stats.resets++;
 	pacer.Reset();
 	if (frame_gen != nullptr) {
 		frame_gen->Reset();
@@ -1262,8 +1281,10 @@ void Presenter::Impl::PresentGuestFrame() {
 	     format == vk::Format::eR8G8B8A8Srgb || format == vk::Format::eB8G8R8A8Srgb);
 	if (!eligible || !EnsureFrameGen()) {
 		// Blank, HDR or unusual frames break the pair of frames the motion is searched between.
+		fg_stats.skip_ineligible++;
 		ResetFrameGen();
 		Present();
+		ReportFrameGen();
 		return;
 	}
 	static constexpr int64_t kDefaultMaxGenerated = 2;
@@ -1272,7 +1293,15 @@ void Presenter::Impl::PresentGuestFrame() {
 	const auto               step = pacer.OnGuestFrame(Common::Timer::QueryPerformanceCounter(),
 	                                                   Common::Timer::QueryPerformanceFrequency(),
 	                                                   Config::GetVblankFrequency(), max_generated);
+	fg_stats.guest_frames++;
+	switch (step.skip) {
+		case FrameGenPacer::Skip::NoInterval: fg_stats.skip_no_interval++; break;
+		case FrameGenPacer::Skip::FullRate: fg_stats.skip_full_rate++; break;
+		case FrameGenPacer::Skip::MaxZero: fg_stats.skip_max_zero++; break;
+		case FrameGenPacer::Skip::None: break;
+	}
 	Present(&step);
+	ReportFrameGen();
 }
 
 void Presenter::Impl::RecordFrameGen(vk::CommandBuffer command, const FrameGenPacer::Step& step,
@@ -1294,6 +1323,7 @@ void Presenter::Impl::RecordFrameGen(vk::CommandBuffer command, const FrameGenPa
 	}
 	if (step.ingest && !frame_gen->Analyze(command)) {
 		pacer.CancelPending(); // no previous frame to generate from yet
+		fg_stats.skip_no_prev++;
 		return;
 	}
 	frame_gen->Generate(command, step.t);
@@ -1351,6 +1381,7 @@ void Presenter::Impl::Present(const FrameGenPacer::Step* step) {
 		// No window surface (Android background): drop the frame. The caller still completes the
 		// flip for the guest. Frames shown from here on are not a continuation of the last pair.
 		if (step != nullptr) {
+			fg_stats.dropped++;
 			ResetFrameGen();
 		}
 		return;
@@ -1434,6 +1465,7 @@ void Presenter::Impl::Present(const FrameGenPacer::Step* step) {
 		window.loop.presented_frames.fetch_add(1, std::memory_order_relaxed);
 		if (generated_source != nullptr) {
 			Common::PerfStats::CountGeneratedPresent();
+			fg_stats.generated++;
 		}
 		return;
 	}

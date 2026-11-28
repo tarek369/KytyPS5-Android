@@ -90,4 +90,11 @@ class OverlayGeometryTest {
     fun noTouchesIsNeutral() {
         assertEquals(PadState.NEUTRAL, OverlayGeometry.padState(boxes, emptyList()))
     }
+
+    @Test
+    fun touchpadTextHeightMatchesCreatePillHeight() {
+        val textHeight = box(OverlayControl.TOUCHPAD).height * OverlayGeometry.TOUCHPAD_TEXT_HEIGHT_RATIO
+        assertEquals(box(OverlayControl.CREATE).height, textHeight, 1e-3f)
+        assertEquals(box(OverlayControl.OPTIONS).height, textHeight, 1e-3f)
+    }
 }
