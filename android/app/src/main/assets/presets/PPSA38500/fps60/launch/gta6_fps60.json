@@ -1,0 +1,46 @@
+{
+ "id": "PPSA38500",
+ "version": "*",
+ "process": "eboot.bin",
+ "name": "GTA VI fps60 (byte-pattern patches). Patch sites researched by HSgod (ps5-fpsunlocker-gta6).",
+ "mods": [
+  {
+   "name": "FPS unlock to 60: frame-rate writer 1",
+   "enabled": true,
+   "memory": [
+    {
+     "pattern": "00C5FA100D3289D005BAE8030000B9E80300004C8D3D6578DBFD8905E767FA078B831C0E0000C605AA7C840AFF3DE80300000F42D085C00F44D1488B0D9EB67F",
+     "patch": "B83C00000090",
+     "offset": 32
+    }
+   ]
+  },
+  {
+   "name": "FPS unlock to 60: frame-rate writer 2",
+   "enabled": true,
+   "memory": [
+    {
+     "pattern": "000F8296000000C605398F6E0AFFC5FA100D959BBA05BAE8030000B9E8030000418B86040200003DE80300000F42D085C00F44D1C5EA2AC2C5F25EC0C4E1FA2C",
+     "patch": "B83C0000006690",
+     "offset": 32
+    }
+   ]
+  },
+  {
+   "name": "Frame-time floor 1/3000 s: game speed follows real time",
+   "enabled": true,
+   "memory": [
+    {
+     "pattern": "8B055DB67F0A488B4008488B08488B49504C39F90F85700800004805080800008B8014060000C4E1DA2AC0C5FA100DFC63D00531C9BA80000000C5F25EC0C5FA",
+     "patch": "B8B80B000090",
+     "offset": 32
+    },
+    {
+     "pattern": "05DEBE560A100000004885DB48B9CDCC4C3D32000000C7056BEC9B063EC3AE39C5FA110567EC9B06BA08000000488B3DA3BE560A0F940564BE560A31C0488B35",
+     "patch": "9090909090909090",
+     "offset": 32
+    }
+   ]
+  }
+ ]
+}

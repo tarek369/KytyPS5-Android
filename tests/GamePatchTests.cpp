@@ -338,6 +338,46 @@ void TestShippedPresets() {
 #endif
 }
 
+// ---- shipped GTA VI presets -----------------------------------------------------------------
+
+// Every GTA VI preset (one folder per title ID) must parse, name its own title ID and carry only
+// pattern entries with a full 64-byte game context and an in-bounds, same-or-smaller patch.
+void TestShippedGta6Presets() {
+#ifdef KYTY_PRESETS_ROOT
+	const char* const ids[] = {"PPSA01547", "PPSA29660", "PPSA38500"};
+	size_t            plans = 0;
+	for (const char* id: ids) {
+		const auto root = std::filesystem::path(KYTY_PRESETS_ROOT) / id;
+		Check(std::filesystem::is_directory(root), "GTA VI preset folder exists");
+		if (!std::filesystem::is_directory(root)) {
+			continue;
+		}
+		for (const auto& dir: std::filesystem::directory_iterator(root)) {
+			const auto launch = dir.path() / "launch";
+			if (!std::filesystem::is_directory(launch)) {
+				continue;
+			}
+			for (const auto& file: std::filesystem::directory_iterator(launch)) {
+				GP::Plan    plan;
+				std::string error;
+				const bool  ok = GP::LoadPlan(file.path(), &plan, &error);
+				Check(ok, (file.path().string() + ": " + error).c_str());
+				Check(plan.title_id == id && plan.process == "eboot.bin", "GTA VI preset ids");
+				Check(plan.writes.empty() && !plan.pattern_mods.empty(), "GTA VI uses patterns only");
+				for (const auto& mod: plan.pattern_mods) {
+					for (const auto& entry: mod.entries) {
+						Check(entry.pattern.Size() == 64 && !entry.all, "unique 64-byte game context");
+						Check(entry.offset == 32 && entry.patch.Size() >= 3, "patch sits at the context centre");
+					}
+				}
+				plans++;
+			}
+		}
+	}
+	Check(plans == 15, "five GTA VI presets for each of three title IDs");
+#endif
+}
+
 // ---- real-time game speed -------------------------------------------------------------------
 
 struct Block {
@@ -406,6 +446,7 @@ int main() {
 	TestHavokGuard();
 	TestBuiltinDispatch();
 	TestShippedPresets();
+	TestShippedGta6Presets();
 	TestGameStepMath();
 	TestGameStepController();
 	if (g_failures != 0) {

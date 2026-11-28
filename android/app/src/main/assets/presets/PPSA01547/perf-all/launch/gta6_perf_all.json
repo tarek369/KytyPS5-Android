@@ -1,0 +1,154 @@
+{
+ "id": "PPSA01547",
+ "version": "*",
+ "process": "eboot.bin",
+ "name": "GTA VI perf-all (byte-pattern patches). Patch sites researched by HSgod (ps5-fpsunlocker-gta6).",
+ "mods": [
+  {
+   "name": "FPS unlock to 60: frame-rate writer 1",
+   "enabled": true,
+   "memory": [
+    {
+     "pattern": "00C5FA100D3289D005BAE8030000B9E80300004C8D3D6578DBFD8905E767FA078B831C0E0000C605AA7C840AFF3DE80300000F42D085C00F44D1488B0D9EB67F",
+     "patch": "B83C00000090",
+     "offset": 32
+    }
+   ]
+  },
+  {
+   "name": "FPS unlock to 60: frame-rate writer 2",
+   "enabled": true,
+   "memory": [
+    {
+     "pattern": "000F8296000000C605398F6E0AFFC5FA100D959BBA05BAE8030000B9E8030000418B86040200003DE80300000F42D085C00F44D1C5EA2AC2C5F25EC0C4E1FA2C",
+     "patch": "B83C0000006690",
+     "offset": 32
+    }
+   ]
+  },
+  {
+   "name": "Frame-time floor 1/3000 s: game speed follows real time",
+   "enabled": true,
+   "memory": [
+    {
+     "pattern": "8B055DB67F0A488B4008488B08488B49504C39F90F85700800004805080800008B8014060000C4E1DA2AC0C5FA100DFC63D00531C9BA80000000C5F25EC0C5FA",
+     "patch": "B8B80B000090",
+     "offset": 32
+    },
+    {
+     "pattern": "05DEBE560A100000004885DB48B9CDCC4C3D32000000C7056BEC9B063EC3AE39C5FA110567EC9B06BA08000000488B3DA3BE560A0F940564BE560A31C0488B35",
+     "patch": "9090909090909090",
+     "offset": 32
+    }
+   ]
+  },
+  {
+   "name": "Internal render resolution 50% of output (1920x1080 on a 3840x2160 output)",
+   "enabled": true,
+   "memory": [
+    {
+     "pattern": "F8284D904C89F78B8010FFFFFFE957FFFFFFCCCCCCCCCCCCCCCCCCCCCCCCCCCCC4E2791805230C9903C5F8138790000000C3CCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+     "patch": "B80000003F898790000000898794000000C3",
+     "offset": 32
+    }
+   ]
+  },
+  {
+   "name": "Low shadows: shadow-map tier 1 (1280) and soft-shadow filter 2",
+   "enabled": true,
+   "memory": [
+    {
+     "pattern": "0000C5FA1005B38AD0058805D619F1078A836D0D0000C5F828C88805D519F1078B83640C00004883F803770C488D0D76B8B305C5FA100C81C5FA5EC1C4E27918",
+     "patch": "B80100000090",
+     "offset": 32
+    },
+    {
+     "pattern": "8B05DAB17F0A488B4008488B08488B49504C39F90F85CE0300004805080800008B806805000085C07E1831C983F8020F95C183C10B83F801B8070000000F45C1",
+     "patch": "31C090909090",
+     "offset": 32
+    }
+   ]
+  },
+  {
+   "name": "Ray-traced shadows off (dynamic and LOD-light)",
+   "enabled": true,
+   "memory": [
+    {
+     "pattern": "C57506488D154EF0B6FD488B4008488B08488B49504839D1756B4805080800008A884D050000880D7CB1CB0731C983B84805000000880D86AAFA07880D81AAFA",
+     "patch": "B10090909090",
+     "offset": 32
+    },
+    {
+     "pattern": "4189C741D1FD41D1FF83BB34010000004589EA4489BD2CFFFFFF410F9544240D8A8B3C01000041884C240C0F840A0100008BB340010000448B83F8010000448B",
+     "patch": "B10090909090",
+     "offset": 32
+    }
+   ]
+  },
+  {
+   "name": "Low reflections: reflection map 128 instead of 256",
+   "enabled": true,
+   "memory": [
+    {
+     "pattern": "FFFFC5FA1105A575C3060FB683180E000083C8028905B97B840A8B05BFE3F50783BB880C000000C605CD17F607010F9FC1C4E271F7D28D7107890DA0E3F50789",
+     "patch": "39C09090909090",
+     "offset": 32
+    }
+   ]
+  },
+  {
+   "name": "Low volumetrics: raymarch and lighting tier 0",
+   "enabled": true,
+   "memory": [
+    {
+     "pattern": "790C83100D000003C5F81105778C4108C5FA10831C0D0000C5FA1105778C41088B83A80D00008905A30BED078B83A40D000089059B0BED078B83580C00008905",
+     "patch": "31C090909090",
+     "offset": 32
+    },
+    {
+     "pattern": "778C4108C5FA10831C0D0000C5FA1105778C41088B83A80D00008905A30BED078B83A40D000089059B0BED078B83580C00008905AF1214098A83900D00008805",
+     "patch": "31C090909090",
+     "offset": 32
+    }
+   ]
+  },
+  {
+   "name": "LOD scale 50%: shorter draw distance",
+   "enabled": true,
+   "memory": [
+    {
+     "pattern": "8D7107890DA0E3F507891582E3F507893580E3F50739C87407C6057909F10701C5FA1083E80C0000C5FA1105B1298209E8D4F343028BBB840C00008BB33C0D00",
+     "patch": "B80000003FC5F96EC08905B229820990",
+     "offset": 32
+    }
+   ]
+  },
+  {
+   "name": "Low BVH quality: lighter acceleration structure",
+   "enabled": true,
+   "memory": [
+    {
+     "pattern": "C5FA5EC1C4E27918C8C5F8110D4027F107C5FA11054827F107C6050029F107018B83BC0C00008905B9549A068B83800D00008905C502F1078B93740C00008B83",
+     "patch": "31C090909090",
+     "offset": 32
+    }
+   ]
+  },
+  {
+   "name": "Motion blur off",
+   "enabled": true,
+   "memory": [
+    {
+     "pattern": "C5FA110D764C5C08C5FA110DBA4C5C08C5FA108030050000C5FA1105624C5C088A802805000088054E4C5C085DE99C5993FE4889C7FFD1C5FA10053F4C5C08EB",
+     "patch": "30C090909090",
+     "offset": 32
+    },
+    {
+     "pattern": "00C5FA10803005000048630D8ECD8F04C5F057C9C5E857D2C5FA1105BE0417068A80280500008805AA0417064885C90F8E1A020000488D155ECD8F044531FF48",
+     "patch": "30C090909090",
+     "offset": 32
+    }
+   ]
+  }
+ ]
+}

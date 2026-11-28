@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 2,
+  "id": "res40",
+  "name": "GTA VI: render at 40% (864p)",
+  "description": "Renders the 3D scene at 40% of the output size (1536x864 on the 3840x2160 output), about 16% of the pixels: the lightest setting, noticeably soft. Untested on KytyPS5 Android; for v01.002.001 only (patterns skip other versions). Patch sites researched by HSgod (ps5-fpsunlocker-gta6).",
+  "launch": {
+    "gamePatch": "gta6_res40.json"
+  }
+}

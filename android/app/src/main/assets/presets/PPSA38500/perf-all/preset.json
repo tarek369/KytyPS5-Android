@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 2,
+  "id": "perf-all",
+  "name": "GTA VI: performance (all: 60 fps, 50% res, low effects)",
+  "description": "Everything in one preset: the 60 fps unlock with the real-time speed fix, 50% render resolution (1080p) and all the low-effects patches with a 50% LOD distance. Only one game patch can be active, so this is the way to combine them. Untested on KytyPS5 Android; for v01.002.001 only (patterns skip other versions). Patch sites researched by HSgod (ps5-fpsunlocker-gta6).",
+  "launch": {
+    "gamePatch": "gta6_perf_all.json"
+  }
+}
