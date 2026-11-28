@@ -48,3 +48,6 @@ saying which so work isn't duplicated.
   reporting 1080p VideoOut to UE.
 - **Memo:** the SRT memo while walk fan-out is on (−27% on Astro, hence `auto`).
 - **Dead ends:** BVH emulation variants; skipping RT entirely (+1.9 fps at most).
+- **Upstream a5da4e39** (hand IR uses over at once on replacement): ported in batch 3 on 2026-11-28, it stops
+  Delivery Service from presenting (black screen, 0 flips); bisected on the tablet and left out. Port again only
+  together with a shader-dump diff against our translator.
