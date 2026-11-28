@@ -72,3 +72,23 @@ applied through the same `EXTRA_ENV` path as per-game variables, which win on a 
 copies `files/_kyty.txt` (newest 8 MiB) to `files/shared_logs/` and shares it with `ACTION_SEND` through
 `LogShareProvider`, a small read-only ContentProvider (the platform has no FileProvider and the app has
 no AndroidX).
+
+## CapyPS5 parity (library, settings, menus)
+
+Ported or adapted from CapyPS5 (github.com/Ghael-V/CapyPS5, GPL-2.0), without its name, logo or art:
+controller navigation (`ui/nav`: `NavKey` mapping, handler `NavStack`; B/Back close the innermost layer,
+Start = settings/menu, Y = options, L1/R1 = tabs), library tabs and hints, the settings tab order
+(Graphics, Post-processing, Performance, Controls, Game folders, System, About), the driver source list
+(`drivers/DriverRepo.CURATED`), the crash dialog and the in-game pause menu (`PauseMenu`: Back, swipe from
+the left edge, Home or Select + Start open it).
+
+Settings that are not hand-written live in `settings/options/OptionCatalog`: one row per option with the
+emulator flag or `KYTY_*` variable it drives. Values equal to the emulator default add nothing to the
+command line. `KYTY_UPSCALER`, `KYTY_SHARPEN`, `KYTY_AA`, `KYTY_POSTFX`, `KYTY_FRAMEGEN`,
+`KYTY_SHADOW_SCALE` and `KYTY_EARLY_DEPTH` are experimental: the renderer backend reads them as it lands.
+
+Crash reports: the emulator ends the process with `_Exit` on fatal errors, so `diagnostics/RunMarker` records
+each run (`files/last_run.json`) and the next launcher start looks for a `--- Error ---` block or a
+`GPU fatal:` line in the run's part of `_kyty.txt`. Save log writes a zip (run.txt, device.txt, `_kyty.txt`,
+`_perf_log.txt`, logcat.txt) to Downloads/KytyPS5 through MediaStore; Share sends it through `LogShareProvider`.
+The pause menu's live knobs write `files/_live.txt` (`LiveKnobs`); every launch sets `KYTY_LIVE_KNOBS=1`.

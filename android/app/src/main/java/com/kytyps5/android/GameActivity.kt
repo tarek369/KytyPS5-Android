@@ -1,14 +1,20 @@
 package com.kytyps5.android
 
 import android.os.Bundle
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import com.kytyps5.android.diagnostics.CrashSentinel
 import com.kytyps5.android.diagnostics.GraphicsInitSignal
+import com.kytyps5.android.diagnostics.RunMarker
 import com.kytyps5.android.presets.GamePresets
 import com.kytyps5.android.presets.PresetLaunchArgs
+import com.kytyps5.android.ui.nav.NavStack
+import java.io.File
 import org.libsdl.app.SDLActivity
 
 /**
@@ -18,8 +24,17 @@ import org.libsdl.app.SDLActivity
 class GameActivity : SDLActivity() {
 
     private var overlays: GameOverlays? = null
+    private val nav = NavStack()
+
+    /** Pad keys the game currently sees as held, released to it when the pause menu takes the keys. */
+    private val heldPadKeys = HashSet<Int>()
+    private val comboKeys = HashSet<Int>()
 
     /** Launch options of the title's presets that are on (set in onCreate, before SDL asks for the arguments). */
+    private companion object {
+        const val COMBO_SIZE = 2
+    }
+
     private var presetLaunch = PresetLaunchArgs.Plan(emptyList(), emptyList())
 
     /** SDL loads these in order in onCreate: shared SDL3 first, then the emulator. */
@@ -64,17 +79,100 @@ class GameActivity : SDLActivity() {
 
     private fun installOverlays() {
         val launch = intent ?: return
+        val gamePath = launch.getStringExtra(LaunchArgs.EXTRA_GAME_PATH)
+        val settings = LauncherSettings(this)
         val created = GameOverlays(
             activity = this,
-            gamePath = launch.getStringExtra(LaunchArgs.EXTRA_GAME_PATH),
-            touchControls = launch.getBooleanExtra(LaunchArgs.EXTRA_TOUCH_CONTROLS, true),
-            hud = launch.getBooleanExtra(LaunchArgs.EXTRA_HUD, false),
+            config = GameOverlayConfig(
+                gamePath = gamePath,
+                title = gamePath?.let { File(it).nameWithoutExtension } ?: "Game",
+                touchControls = launch.getBooleanExtra(LaunchArgs.EXTRA_TOUCH_CONTROLS, true),
+                hud = launch.getBooleanExtra(LaunchArgs.EXTRA_HUD, false),
+                controlsOpacity = launch.getIntExtra(LaunchArgs.EXTRA_CONTROLS_OPACITY, settings.controlsOpacity),
+                quit = ::quitGame,
+                onMenuChanged = ::onMenuChanged,
+            ),
+            launcherSettings = settings,
         )
+        nav.push { key -> overlays?.onNav(key) ?: false }
         addContentView(
             created.root,
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
         overlays = created
+    }
+
+    /**
+     * Pause-menu keys, as in CapyPS5 (github.com/Ghael-V/CapyPS5, GPL-2.0): the system Back key or gesture,
+     * the controller Home (guide) button or Select + Start open the menu; Back or Start inside it return to
+     * the game. While it is open the menu owns the keys; otherwise they pass to SDL untouched.
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val menu = overlays
+        if (menu == null || mBrokenLibraries) return super.dispatchKeyEvent(event)
+        if (menu.isMenuOpen) return nav.onKey(event) || super.dispatchKeyEvent(event)
+        return handleGameKey(menu, event) || super.dispatchKeyEvent(event)
+    }
+
+    private fun handleGameKey(menu: GameOverlays, event: KeyEvent): Boolean {
+        val down = event.action == KeyEvent.ACTION_DOWN
+        val fromPad = event.isFromSource(InputDevice.SOURCE_GAMEPAD) || event.isFromSource(InputDevice.SOURCE_JOYSTICK)
+        when {
+            event.keyCode == KeyEvent.KEYCODE_BUTTON_MODE -> {
+                if (down && event.repeatCount == 0) menu.openMenu()
+                return true
+            }
+            event.keyCode == KeyEvent.KEYCODE_BACK && !fromPad -> {
+                if (down && event.repeatCount == 0) menu.onBack()
+                return true
+            }
+        }
+        if (!fromPad) return false
+        if (down) heldPadKeys += event.keyCode else heldPadKeys -= event.keyCode
+        if (event.keyCode == KeyEvent.KEYCODE_BUTTON_SELECT || event.keyCode == KeyEvent.KEYCODE_BUTTON_START) {
+            if (down) comboKeys += event.keyCode else comboKeys -= event.keyCode
+            if (down && comboKeys.size == COMBO_SIZE) {
+                comboKeys.clear()
+                menu.openMenu()
+                return true
+            }
+        }
+        return false
+    }
+
+    /** The menu took (or gave back) the keys: the game must not be left with buttons stuck down. */
+    private fun onMenuChanged(open: Boolean) {
+        if (open) {
+            heldPadKeys.toList().forEach { code ->
+                super.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code).apply { source = InputDevice.SOURCE_GAMEPAD })
+            }
+            heldPadKeys.clear()
+            comboKeys.clear()
+        } else {
+            mSurface?.requestFocus()
+        }
+    }
+
+    @Deprecated("The system Back gesture opens the pause menu instead of leaving the game.")
+    override fun onBackPressed() {
+        overlays?.onBack() ?: super.onBackPressed()
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        val menu = overlays
+        if (menu != null && menu.isMenuOpen && nav.onMotion(this, event)) return true
+        return super.dispatchGenericMotionEvent(event)
+    }
+
+    /** Pause menu > Quit game: a deliberate exit, so no crash report is offered afterwards. */
+    private fun quitGame() {
+        RunMarker(filesDir).markCleanExit()
+        finish()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) RunMarker(filesDir).markCleanExit()
+        super.onDestroy()
     }
 
     override fun onResume() {

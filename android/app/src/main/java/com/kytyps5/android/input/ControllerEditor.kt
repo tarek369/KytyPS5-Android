@@ -5,10 +5,10 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
-import android.widget.Button
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.kytyps5.android.ui.Buttons
 
 /**
  * In-game layout editor bar (the overlay-edit flow of Vita3K's OverlayLayoutEditorDialog and RPCSX's
@@ -26,7 +26,7 @@ class ControllerEditor(
     private val Int.dp: Int get() = (this * density).toInt()
     private var original: OverlayLayout = overlay.layout
     private val status = TextView(activity).apply {
-        setTextColor(Color.WHITE)
+        setTextColor(com.kytyps5.android.ui.Theme.TEXT)
         textSize = 13f
         setPadding(8.dp, 0, 12.dp, 0)
     }
@@ -34,7 +34,7 @@ class ControllerEditor(
     val view: View = HorizontalScrollView(activity).apply {
         visibility = View.GONE
         background = GradientDrawable().apply {
-            setColor(Color.argb(210, 16, 16, 20))
+            setColor(Color.argb(235, 10, 13, 19))
             cornerRadius = 12f * density
         }
         addView(
@@ -117,15 +117,16 @@ class ControllerEditor(
         status.text = message ?: "$selection · opacity ${(overlay.layout.opacity * 100).toInt()}%"
     }
 
-    private fun button(label: String, onClick: () -> Unit) = Button(activity).apply {
-        text = label
-        isAllCaps = false
-        minWidth = 0
-        minimumWidth = 0
-        setOnClickListener { onClick() }
-    }
+    private fun button(label: String, onClick: () -> Unit): View =
+        Buttons.secondary(activity, label, onClick).apply {
+            minWidth = 0
+            textSize = BUTTON_SP
+            setPadding(10.dp, 0, 10.dp, 0)
+            minHeight = 44.dp
+        }
 
     private companion object {
+        const val BUTTON_SP = 13f
         const val SCALE_STEP = 0.1f
         const val OPACITY_STEP = 0.1f
     }

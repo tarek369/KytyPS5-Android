@@ -39,6 +39,11 @@ class CrashReports(private val context: Context) {
 
     fun dismiss() = marker.clear()
 
+    /** The current run as a finding without an error, for a manual "Save log" from the pause menu. */
+    fun currentRun(): CrashFinding? = marker.read()?.let { run ->
+        CrashFinding(run, DetectedError("Manual log save", "No error was recorded; the log was saved on request.", null))
+    }
+
     fun saveToDownloads(finding: CrashFinding): Result<String> = runCatching {
         val bytes = CrashLog.zip(parts(finding))
         val name = CrashLog.bundleName(SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()))

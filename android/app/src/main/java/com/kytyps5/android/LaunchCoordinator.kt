@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Intent
 import com.kytyps5.android.diagnostics.CrashSentinel
 import com.kytyps5.android.diagnostics.DebugSwitches
+import com.kytyps5.android.diagnostics.LiveKnobs
+import com.kytyps5.android.diagnostics.LiveKnobsFile
 import com.kytyps5.android.diagnostics.LogExport
 import com.kytyps5.android.diagnostics.RunMarker
 import com.kytyps5.android.diagnostics.RunRecord
@@ -43,12 +45,14 @@ class LaunchCoordinator(
         val args = LaunchArgs.forGame(
             game.path, options.resolution, driver?.directory?.absolutePath, options.renderScale, options.gpuTurbo,
         ) + effect.args
-        val optionEnv = effect.env.map { (key, value) -> EnvVar(key, value) }
+        // KYTY_LIVE_KNOBS=1 lets the pause menu change knobs while the game runs (files/_live.txt, polled once a second).
+        val optionEnv = (listOf(LiveKnobs.ENV to "1") + effect.env).map { (key, value) -> EnvVar(key, value) }
         // Option variables are the weakest layer: debug switches and per-game variables win on a clash.
         val env = DebugSwitches.merge(
             DebugSwitches.merge(optionEnv, DebugSwitches.parse(settings.debugSwitches).vars),
             options.env,
         )
+        LiveKnobsFile(activity.filesDir).clearManaged()
         beginRun(game, args, env, driver)
         settings.lastPlayedPath = game.path
         activity.startActivity(

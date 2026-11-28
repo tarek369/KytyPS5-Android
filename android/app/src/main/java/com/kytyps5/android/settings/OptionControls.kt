@@ -13,8 +13,6 @@ import com.kytyps5.android.ui.Buttons
 import com.kytyps5.android.ui.Card
 import com.kytyps5.android.ui.ModalDialog
 import com.kytyps5.android.ui.OptionRow
-import com.kytyps5.android.ui.Theme
-import com.kytyps5.android.ui.dp
 
 /** Draws the table-driven options (settings/options) as rows of a settings tab. */
 object OptionControls {
@@ -94,10 +92,6 @@ object OptionControls {
             env.edit { it.withOption(OptionCatalog.KEY_POSTFX, if (on) null else globalFx) }
             env.rebuild()
         }
-
-    fun spacer(env: TabEnv): View = View(env.activity).apply {
-        minimumHeight = env.activity.dp(Theme.SPACE_S)
-    }
 
     private const val DISABLED_ALPHA = 0.4f
 }
