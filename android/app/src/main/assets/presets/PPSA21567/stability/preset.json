@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 2,
+  "id": "stability",
+  "name": "Stability (crash guards, real-time speed)",
+  "description": "Guards against crashes seen in heavy scenes and keeps the game at real speed below 60 fps. Soft command-buffer assert, 8 MiB worker command buffers with NULL memcpy guards, a Havok contact-shape NULL guard, and a cloth/cape clamp; the game also steps by the real frame time instead of slow motion (KYTY_GAME_SPEED). Found by byte pattern, so it works on older Astro Bot builds too; a patch whose bytes are not found is skipped and logged. Only one game-patch preset can be on: use \"AstroHybrid (all)\" to combine these with the others.",
+  "launch": {
+    "env": {
+      "KYTY_GAME_SPEED": "1"
+    },
+    "gamePatch": "astro_stability.json"
+  }
+}

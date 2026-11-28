@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 2,
+  "id": "fastlight",
+  "name": "Faster lighting (non-tiled, GI off, real-time speed)",
+  "description": "Selects the game's non-tiled deferred-lighting renderer and turns off GI probes and their lighting shaders: faster, with flatter indirect lighting. The game also steps by the real frame time instead of slow motion (KYTY_GAME_SPEED, with a cloth clamp). Found by byte pattern; a patch whose bytes are not found is skipped and logged. Only one game-patch preset can be on: use \"AstroHybrid (all)\" to combine.",
+  "launch": {
+    "env": {
+      "KYTY_GAME_SPEED": "1"
+    },
+    "gamePatch": "astro_fastlight.json"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 2,
+  "id": "fixed1080p",
+  "name": "Fixed 1080p (no dynamic resolution, real-time speed)",
+  "description": "Locks the dynamic-resolution controller to its lowest level, 1920x1080. The game otherwise climbs to 4K because the emulated GPU clocks it measures are not real, which costs speed and memory. The game also steps by the real frame time instead of slow motion (KYTY_GAME_SPEED, with a cloth clamp). Found by byte pattern; skipped and logged when not found. Only one game-patch preset can be on: use \"AstroHybrid (all)\" to combine.",
+  "launch": {
+    "env": {
+      "KYTY_GAME_SPEED": "1"
+    },
+    "gamePatch": "astro_fixed1080p.json"
+  }
+}

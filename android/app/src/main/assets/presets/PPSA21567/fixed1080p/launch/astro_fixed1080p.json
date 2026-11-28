@@ -1,0 +1,18 @@
+{
+ "id": "PPSA21567",
+ "version": "*",
+ "process": "eboot.bin",
+ "name": "Astro Bot fixed1080p (byte-pattern patches). Ported from AstroHybrid (github.com/imnotsharingmyname/pcportastrobot)",
+ "mods": [
+  {
+   "name": "Fixed 1080p: dynamic resolution locked to level 0",
+   "enabled": true,
+   "memory": [
+    {
+     "pattern": "440373084489730C",
+     "patch": "4531F690"
+    }
+   ]
+  }
+ ]
+}

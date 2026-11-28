@@ -1,0 +1,23 @@
+{
+ "id": "PPSA21567",
+ "version": "*",
+ "process": "eboot.bin",
+ "name": "Astro Bot fastlight (byte-pattern patches). Ported from AstroHybrid (github.com/imnotsharingmyname/pcportastrobot)",
+ "mods": [
+  {
+   "name": "Faster lighting: non-tiled deferred lighting, GI probes and lighting shaders off",
+   "enabled": true,
+   "memory": [
+    {
+     "pattern": "4584F60F84F10800004531F64C8D3D????????41B430",
+     "patch": "E9F208000090",
+     "offset": 3
+    },
+    {
+     "pattern": "0FB682A00700008887E4050000",
+     "patch": "B8000000009090"
+    }
+   ]
+  }
+ ]
+}

@@ -100,7 +100,7 @@ class PresetCatalogTest {
     @Test
     fun shippedAstroPerformanceModeIsValid() {
         val shipped = PresetCatalog(DirectoryPresetSource(File("src/main/assets/${PresetCatalog.ASSET_ROOT}"))) { warnings += it }
-        val perf = shipped.forTitle("PPSA21567").single()
+        val perf = shipped.forTitle("PPSA21567").single { it.id == "perf720" }
         assertEquals("perf720", perf.id)
         assertEquals("Performance mode (720p, faster lighting)", perf.name)
         assertEquals(emptyList<String>(), perf.files)
@@ -118,6 +118,43 @@ class PresetCatalogTest {
                 val write = memory.getJSONObject(w)
                 assertEquals(write.toString(), write.getString("off").length, write.getString("on").length)
                 assertTrue(write.toString(), write.getString("offset").startsWith("0x"))
+            }
+        }
+        assertEquals(emptyList<String>(), warnings)
+    }
+
+    /**
+     * Astro's AstroHybrid presets (byte-pattern game patches, ported from AstroHybrid): each carries
+     * a mods JSON whose entries are patterns or builtins, and turns real-time game speed on. Only one
+     * --game-patch can be on at a time, so each preset is self-contained.
+     */
+    @Test
+    fun shippedAstroHybridPresetsAreValid() {
+        val shipped = PresetCatalog(DirectoryPresetSource(File("src/main/assets/${PresetCatalog.ASSET_ROOT}"))) { warnings += it }
+        val presets = shipped.forTitle("PPSA21567").associateBy { it.id }
+        assertEquals(setOf("perf720", "stability", "fastlight", "fixed1080p", "astrohybrid"), presets.keys)
+        val hex = Regex("^([0-9A-Fa-f]{2}|\\?\\?)+$")
+        for (id in listOf("stability", "fastlight", "fixed1080p", "astrohybrid")) {
+            val preset = presets.getValue(id)
+            assertTrue(id, preset.description.length > 80)
+            assertEquals(id, "1", preset.launch.env["KYTY_GAME_SPEED"])
+            val patch = org.json.JSONObject(String(shipped.launchFileBytes(preset, requireNotNull(preset.launch.gamePatch))))
+            assertEquals("PPSA21567", patch.getString("id"))
+            assertEquals("*", patch.getString("version"))
+            val mods = patch.getJSONArray("mods")
+            assertTrue(id, mods.length() > 0)
+            for (m in 0 until mods.length()) {
+                val memory = mods.getJSONObject(m).getJSONArray("memory")
+                assertTrue(id, memory.length() > 0)
+                for (e in 0 until memory.length()) {
+                    val entry = memory.getJSONObject(e)
+                    if (entry.has("builtin")) continue
+                    val pattern = entry.getString("pattern")
+                    val bytes = entry.getString("patch")
+                    assertTrue(entry.toString(), hex.matches(pattern) && hex.matches(bytes))
+                    assertTrue(entry.toString(), entry.optInt("offset", 0) + bytes.length / 2 <= pattern.length / 2)
+                    assertTrue(entry.toString(), pattern.replace("??", "").isNotEmpty())
+                }
             }
         }
         assertEquals(emptyList<String>(), warnings)
