@@ -275,7 +275,7 @@ void RenderExecutor::ResolveRenderColorTarget(CommandBuffer& buffer, RenderColor
 
 		return;
 	}
-	if (m_context.GetResolveCache().FindColor(rt_slot, rt, exact_format, r)) {
+	if (m_context.GetResolveCache().FindColor(rt_slot, rt, render_target_slice_offset, exact_format, r)) {
 		BindRenderTarget(r.image_id);
 		return;
 	}
@@ -295,7 +295,7 @@ void RenderExecutor::ResolveRenderColorTarget(CommandBuffer& buffer, RenderColor
 	auto& texture_cache = m_context.GetTextureCache();
 	r.image_id          = texture_cache.FindImage(r.desc, exact_format);
 	BindRenderTarget(r.image_id);
-	m_context.GetResolveCache().SetColor(rt_slot, rt, exact_format, r);
+	m_context.GetResolveCache().SetColor(rt_slot, rt, render_target_slice_offset, exact_format, r);
 }
 
 } // namespace Libs::Graphics

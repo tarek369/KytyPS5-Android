@@ -2902,7 +2902,7 @@ public:
       const auto plant_color = [&] {
         auto planted = target;
         planted.desc.stamp.window = kept;
-        resolve_cache.SetColor(0, registers.GetRenderTarget(0), false, planted);
+        resolve_cache.SetColor(0, registers.GetRenderTarget(0), 0, false, planted);
         RenderExecutorTestAccess::ResetBindings(executor);
       };
       const auto color_kept = [&](bool exact_format = false) {
@@ -2913,7 +2913,7 @@ public:
       resolve_color();
       RenderColorInfo probe{};
       Require(name, "color stored",
-          resolve_cache.FindColor(0, registers.GetRenderTarget(0), false, probe),
+          resolve_cache.FindColor(0, registers.GetRenderTarget(0), 0, false, probe),
           "a color resolve did not keep its result");
       plant_color();
       Require(name, "color hit", color_kept() && cache.GetImage(target.image_id).binding.is_target,
@@ -2921,8 +2921,11 @@ public:
       plant_color();
       Require(name, "exact format key", !color_kept(true),
           "an exact-format resolve kept a result found without it");
+      Require(name, "slice offset key",
+          !resolve_cache.FindColor(0, registers.GetRenderTarget(0), 1, true, probe),
+          "a color result was found for another render target slice offset");
       Require(name, "exact format stored",
-          resolve_cache.FindColor(0, registers.GetRenderTarget(0), true, probe),
+          resolve_cache.FindColor(0, registers.GetRenderTarget(0), 0, true, probe),
           "an exact-format resolve did not keep its result");
       plant_color();
       registers.SetColorBase(0, {.addr = color + 0x20000});

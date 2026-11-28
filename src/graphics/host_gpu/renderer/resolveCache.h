@@ -28,10 +28,10 @@ public:
 	[[nodiscard]] bool Reuse(ImageId id, const ResolveStamp& stamp);
 
 	// The last target resolved from the same arguments, while Reuse holds.
-	[[nodiscard]] bool FindColor(uint32_t slot, const HW::RenderTarget& rt, bool exact_format,
-	                             RenderColorInfo& r);
-	void               SetColor(uint32_t slot, const HW::RenderTarget& rt, bool exact_format,
-	                            const RenderColorInfo& r);
+	[[nodiscard]] bool FindColor(uint32_t slot, const HW::RenderTarget& rt,
+	                             uint32_t slice_offset, bool exact_format, RenderColorInfo& r);
+	void               SetColor(uint32_t slot, const HW::RenderTarget& rt, uint32_t slice_offset,
+	                            bool exact_format, const RenderColorInfo& r);
 	[[nodiscard]] bool FindDepth(const HW::DepthRenderTarget& z, TextureCache::ImageDesc& desc,
 	                             ImageId& id);
 	void SetDepth(const HW::DepthRenderTarget& z, const TextureCache::ImageDesc& desc, ImageId id);
@@ -39,6 +39,7 @@ public:
 private:
 	struct Color {
 		HW::RenderTarget registers {};
+		uint32_t         slice_offset = 0;
 		bool             exact_format = false;
 		RenderColorInfo  target;
 	};

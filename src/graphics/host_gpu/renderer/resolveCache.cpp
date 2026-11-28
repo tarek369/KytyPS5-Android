@@ -28,24 +28,24 @@ ResolveStamp ResolveCache::Stamp(const ImageInfo& info, size_t candidates, Image
 }
 
 bool ResolveCache::Reuse(ImageId id, const ResolveStamp& stamp) {
+	auto&            cache = m_context.GetTextureCache();
+	std::scoped_lock lock {cache.m_lock};
 	if (stamp.epoch != m_epoch.load(std::memory_order_acquire) ||
 	    (stamp.clear_keys && (stamp.window != m_context.GetBufferCache().DrawWindow() ||
 	                          stamp.tick != m_context.GetCommandScheduler().CurrentTick()))) {
 		return false;
 	}
 	// What FindImage does to the image it returns.
-	auto&            cache = m_context.GetTextureCache();
-	std::scoped_lock lock {cache.m_lock};
 	auto&            image = cache.m_slot_images[id];
 	image.tick_accessed_last = m_context.GetCommandScheduler().CurrentTick();
 	cache.TouchImage(image);
 	return true;
 }
 
-bool ResolveCache::FindColor(uint32_t slot, const HW::RenderTarget& rt, bool exact_format,
-                             RenderColorInfo& r) {
+bool ResolveCache::FindColor(uint32_t slot, const HW::RenderTarget& rt, uint32_t slice_offset,
+                             bool exact_format, RenderColorInfo& r) {
 	const auto& last = m_colors[slot];
-	if (last.exact_format != exact_format || !SameRegisters(last.registers, rt) ||
+	if (last.slice_offset != slice_offset || last.exact_format != exact_format || !SameRegisters(last.registers, rt) ||
 	    !Reuse(last.target.image_id, last.target.desc.stamp)) {
 		return false;
 	}
@@ -53,10 +53,11 @@ bool ResolveCache::FindColor(uint32_t slot, const HW::RenderTarget& rt, bool exa
 	return true;
 }
 
-void ResolveCache::SetColor(uint32_t slot, const HW::RenderTarget& rt, bool exact_format,
-                            const RenderColorInfo& r) {
+void ResolveCache::SetColor(uint32_t slot, const HW::RenderTarget& rt, uint32_t slice_offset,
+                            bool exact_format, const RenderColorInfo& r) {
 	auto& last = m_colors[slot];
 	std::memcpy(&last.registers, &rt, sizeof(rt));
+	last.slice_offset = slice_offset;
 	last.exact_format = exact_format;
 	last.target       = r;
 }
