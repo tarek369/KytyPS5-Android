@@ -176,7 +176,7 @@ void WalkPool::SubmitBatch(std::vector<std::shared_ptr<WalkJob>>& jobs) {
 bool WalkPool::DeferFreeEnabled() {
 	static const bool on = [] {
 		const char* v = std::getenv("KYTY_FAN_DEFERFREE");
-		return v == nullptr || std::strcmp(v, "0") != 0;
+		return v != nullptr && std::strcmp(v, "1") == 0;
 	}();
 	return on;
 }

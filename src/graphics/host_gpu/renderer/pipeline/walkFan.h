@@ -232,7 +232,7 @@ public:
 	[[nodiscard]] uint32_t Running() const;
 	// Waits until every submitted job has finished (shutdown, tests).
 	void Quiesce();
-	// KYTY_FAN_DEFERFREE (default on): the recorder hands a used job here and a worker frees it
+	// KYTY_FAN_DEFERFREE=1 (default off: freed 2.5 ms/frame, no measurable fps): the recorder hands a used job here and a worker frees it
 	// (a job owns several vectors; freeing them cost the recorder ~4 ms per Astro Bot frame).
 	// False: the graveyard is full or the switch is off; the caller frees it.
 	[[nodiscard]] bool Retire(std::shared_ptr<WalkJob>& job);
