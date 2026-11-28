@@ -72,6 +72,13 @@ enum class Wait : uint8_t {
 	StateAccept,   // ...the pickup rule (StillValid against the GPU write journal)
 	StatePerm,     // ...permutation match, and the inline walk + memo when there is no job
 	StateTargets,  // ResolveRenderColorTarget / ResolveRenderDepthTarget (resource resolution)
+	// GetGraphicsPrograms split (inside "shaders"):
+	StateGet,      // ...GetGraphicsPrograms in total
+	StatePrep,     // ...PrepareProgram of every stage + pixel/vertex info setup before request()
+	StateMask,     // ...PixelRawParameterMask
+	StateKey,      // ...BuildStageStaticKey + program-entry find in ProgramCache::Get
+	StateCall,     // ...call-source entries (RefreshCallSource / FindPermutation<true>)
+	StatePacked,   // ...the packed-varyings re-request
 	Count
 };
 

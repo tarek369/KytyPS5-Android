@@ -68,6 +68,7 @@ constexpr std::array<const char*, static_cast<size_t>(Wait::Count)> kWaitNames =
     "suspend",    "flip_done", "wait_idle",
     "state",      "bind",     "vertex",      "pipeline",  "targets",  "writes",   "emit",
     "shaders",    "fan_wait", "fan_run",     "accept",    "perm",     "resolve",
+    "get",        "prep",     "mask",        "key",       "call",     "packed",
 };
 
 static_assert(kWaitNames.back() != nullptr, "every Wait needs a report name");
@@ -417,7 +418,7 @@ std::string TakeWaitSummary(double seconds, uint64_t flips) {
 	AppendWaits(line, "sem", Wait::SemFinish, Wait::SemOther, per_frame);
 	AppendWaits(line, "guest", Wait::GuestFault, Wait::GuestIdle, per_frame);
 	AppendWaits(line, "draw", Wait::DrawState, Wait::DrawEmit, per_frame);
-	AppendWaits(line, "state", Wait::StateShaders, Wait::StateTargets, per_frame);
+	AppendWaits(line, "state", Wait::StateShaders, Wait::StatePacked, per_frame);
 	return line;
 }
 

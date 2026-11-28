@@ -680,8 +680,10 @@ struct PipelineCache::ProgramCache {
 		lookup_key.hash            = params.hash;
 		lookup_key.user_data_count = params.user_data_count;
 		lookup_key.code_size       = static_cast<uint32_t>(params.code.size());
+		const auto key_stamp = Common::PerfStats::Stamp();
 		BuildStageStaticKey(input_info, lookup_key.static_state);
 		auto                                         entry = programs.find(lookup_key);
+		Common::PerfStats::AddSince(Common::PerfStats::Wait::StateKey, key_stamp);
 		ShaderRecompiler::IR::SrtRuntime             runtime {
 		    .user_data                  = user_data,
 		    .shader_base                = params.Base(),
@@ -711,6 +713,7 @@ struct PipelineCache::ProgramCache {
 			auto& cached = entry->second;
 			Permutation* permutation = nullptr;
 			if (cached.call_source) {
+				const Common::PerfStats::ScopedWait call_timing(Common::PerfStats::Wait::StateCall);
 				source_changed = cached.RefreshCallSource(runtime);
 				if (!source_changed) permutation = cached.FindPermutation<true>(runtime, push_data_cursor);
 			} else if (auto* list = WalkFan::t_prewalk;
@@ -1530,6 +1533,8 @@ PipelineCache::GraphicsPrograms PipelineCache::GetGraphicsPrograms(
     std::span<const Prospero::ColorComponentMapping, 8> target_export_mapping, bool pixel_active,
     std::array<ShaderVertexInputInfo, 3>& vertex_info, ShaderPixelInputInfo& pixel_info,
     const ShaderIndirectDrawInfo& indirect) {
+	const Common::PerfStats::ScopedWait get_timing(Common::PerfStats::Wait::StateGet);
+	const auto prep_stamp = Common::PerfStats::Stamp();
 	const bool tess_active = user_config.GetPrimType() == Prospero::PrimitiveType::kPatch;
 	std::array<ShaderParams, 3> vertex_params;
 	vertex_info[0].mesh.emulated = false;
@@ -1667,6 +1672,7 @@ PipelineCache::GraphicsPrograms PipelineCache::GetGraphicsPrograms(
 		    static_cast<float>(std::min(limits.maxViewportDimensions[1], 16384u)) * 0.5f;
 		clip.enabled = true;
 	}
+	Common::PerfStats::AddSince(Common::PerfStats::Wait::StatePrep, prep_stamp);
 	const auto first_cursor = [&] {
 		return mesh_emulated ? ShaderRecompiler::IR::PushData::MeshEmulationDrawDwordCount
 		                     : ShaderRecompiler::IR::PushData::GraphicsDrawDwords(
@@ -1690,6 +1696,7 @@ PipelineCache::GraphicsPrograms PipelineCache::GetGraphicsPrograms(
 			// emulated mesh path and the barycentric geometry stage move floats and opt out.
 			if (result.pixel && pixel_info.stage.program != nullptr && !mesh_emulated &&
 			    !pixel_info.stage.program->info.barycentric_emulation.enabled) {
+				const Common::PerfStats::ScopedWait mask_timing(Common::PerfStats::Wait::StateMask);
 				last_stage.raw_parameter_mask = ShaderRecompiler::Spirv::PixelRawParameterMask(
 				    pixel_info, pixel_info.stage.program->info.inputs);
 			}
@@ -1727,6 +1734,7 @@ PipelineCache::GraphicsPrograms PipelineCache::GetGraphicsPrograms(
 	}
 	// A pixel shader whose manual interpolation became packed varyings needs a vertex shader that
 	// writes them: once both are known, the vertex shader is requested again with that request.
+	const auto packed_stamp = Common::PerfStats::Stamp();
 	if (pixel_active && pixel_info.packed_varyings_allowed && result.pixel && result.vertex[0] &&
 	    pixel_info.stage.program != nullptr && vertex_info[0].stage.program != nullptr &&
 	    !pixel_info.stage.program->info.packed_varyings.empty()) {
@@ -1765,6 +1773,7 @@ PipelineCache::GraphicsPrograms PipelineCache::GetGraphicsPrograms(
 		}
 		request();
 	}
+	Common::PerfStats::AddSince(Common::PerfStats::Wait::StatePacked, packed_stamp);
 	return result;
 }
 
