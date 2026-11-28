@@ -31,6 +31,9 @@ public:
 	[[nodiscard]] Frame&         PrepareBlankFrame(uint32_t width, uint32_t height, bool opaque,
 	                                               CommandBuffer* producer = nullptr);
 	[[nodiscard]] bool           PresentLastFrame();
+	// CapyPS5 Framegen: on a vblank tick without a guest flip, presents the next generated frame
+	// (or the guest frame it was generated towards). False when nothing is pending.
+	[[nodiscard]] bool           PresentGenerated();
 	// Releases the swapchain and window surface as soon as the window goes to the background,
 	// without presenting. Present() does the same, and rebuilds them after the window returns.
 	void                         FollowWindowLifecycle();

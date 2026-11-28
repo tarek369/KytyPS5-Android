@@ -72,7 +72,7 @@ Then rebuild `_Build/android/fex/build`.
 | `KYTY_SHARPEN` | `0` (off) | RCAS sharpening strength, `0`..`1` |
 | `KYTY_AA` | `off` | `smaa`: SMAA 1x on the frame at render resolution |
 | `KYTY_POSTFX` | `off` | One post-fx name (`sharpen bloom blur crt scanlines vignette chroma grain grade filmic levels split deband denoise cartoon cel lens pixelate mono`), or a `;` chain with optional `name:p0,p1` parameters |
-| `KYTY_FRAMEGEN` | `0` | Frame generation: not available yet, logs and is ignored |
+| `KYTY_FRAMEGEN` | `0` | CapyPS5 Framegen (`0`/`1`): motion-estimated frames shown in the 60 Hz ticks a slower guest leaves empty. Live: `framegen=0|1` in `_live.txt` (needs `KYTY_LIVE_KNOBS=1`); `framegen_max=1..3` caps generated frames per guest frame (default 2) |
 | `KYTY_CS_PACK` | on (Turnip) | Pack two small workgroups per host workgroup |
 | `KYTY_GAME_SPEED` | off | Astro Bot real-time step: the loader finds the frame-rate block by its values and every presented frame writes the measured rate (clamped 20..120) there, with the cloth clamp. Auto-on in the Astro game-patch presets; log line `real-time step on @0x...` |
 | `KYTY_TITLE_WORKAROUNDS` | off | Per-title workaround lines |

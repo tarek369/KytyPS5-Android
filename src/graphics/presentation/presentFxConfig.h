@@ -32,8 +32,8 @@ struct PresentFxSettings {
 	float        sharpen   = 0.0f; // RCAS strength, 0 (off) to 1
 	AntiAliasing aa        = AntiAliasing::Off;
 	std::string  effects;           // PostProcessor chain text; empty: none
-	bool         frame_gen = false;
-	// Requested but not implemented in this build: logged once, then ignored.
+	bool         frame_gen = false; // CapyPS5 Framegen; the live `framegen` knob overrides it
+	// Not implemented in this build (shadow scale, early depth): logged once, then ignored.
 	float        shadow_scale = 0.0f; // KYTY_SHADOW_SCALE, 0 = unset
 	int          early_depth  = -1;   // KYTY_EARLY_DEPTH 0|1, -1 = unset
 

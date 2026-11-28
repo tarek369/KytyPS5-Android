@@ -159,7 +159,7 @@ class PauseMenu(
                 ) { live.controlsOpacity = it },
             )
             addView(OptionRow.sectionHeader(activity, "Live knobs"))
-            addView(knobToggle("Frame generation (experimental)", "Inserts generated frames. Needs a build with frame generation.", LiveKnobs.KEY_FRAMEGEN))
+            addView(knobToggle("Frame generation (experimental)", "CapyPS5 Framegen: shows generated frames in the ticks a slow game leaves empty (30 to 60). Adds about one frame of latency.", LiveKnobs.KEY_FRAMEGEN))
             addView(knobToggle("GPU submit pipeline", "Runs GPU submission in two stages. Diagnostic; changes apply within a second.", LiveKnobs.KEY_GPU_PIPE))
         }
         return ScrollView(activity).apply {

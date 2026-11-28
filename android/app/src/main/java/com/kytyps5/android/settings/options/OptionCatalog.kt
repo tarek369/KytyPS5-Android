@@ -67,7 +67,7 @@ object OptionCatalog {
             experimental = true, effect = env(ENV_EARLY_DEPTH, "auto"),
         ),
         OptionDef(
-            "framegen", OptionTab.PERFORMANCE, "Frame generation", "Inserts a generated frame between real ones for smoother motion.",
+            "framegen", OptionTab.PERFORMANCE, "Frame generation", "CapyPS5 Framegen: inserts generated frames between real ones when the game runs below the 60 Hz tick. Adds about one frame of latency; can be toggled in the pause menu.",
             choices("0" to "Off", "1" to "On"), "0", experimental = true, effect = env(ENV_FRAMEGEN, "0"),
         ),
         OptionDef(

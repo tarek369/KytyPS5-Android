@@ -194,7 +194,7 @@ std::string DescribePresentFx(const PresentFxSettings& settings) {
 	return std::string("upscaler=") + UPSCALERS[static_cast<uint32_t>(settings.upscaler)] +
 	       " sharpen=" + sharpen + " aa=" + (settings.aa == AntiAliasing::Smaa ? "smaa" : "off") +
 	       " postfx=" + (settings.effects.empty() ? "off" : settings.effects) +
-	       " framegen=" + (settings.frame_gen ? "requested (not available)" : "off");
+	       " framegen=" + (settings.frame_gen ? "on (CapyPS5 Framegen)" : "off");
 }
 
 } // namespace Libs::Graphics

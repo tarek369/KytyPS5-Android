@@ -84,8 +84,8 @@ the left edge, Home or Select + Start open it).
 
 Settings that are not hand-written live in `settings/options/OptionCatalog`: one row per option with the
 emulator flag or `KYTY_*` variable it drives. Values equal to the emulator default add nothing to the
-command line. `KYTY_UPSCALER`, `KYTY_SHARPEN`, `KYTY_AA`, `KYTY_POSTFX`, `KYTY_FRAMEGEN`,
-`KYTY_SHADOW_SCALE` and `KYTY_EARLY_DEPTH` are experimental: the renderer backend reads them as it lands.
+command line. `KYTY_UPSCALER`, `KYTY_SHARPEN`, `KYTY_AA`, `KYTY_POSTFX` and `KYTY_FRAMEGEN` are read by the presentation path (frame generation also live, through
+the pause menu); `KYTY_SHADOW_SCALE` and `KYTY_EARLY_DEPTH` are experimental: the renderer backend reads them as it lands.
 
 Crash reports: the emulator ends the process with `_Exit` on fatal errors, so `diagnostics/RunMarker` records
 each run (`files/last_run.json`) and the next launcher start looks for a `--- Error ---` block or a

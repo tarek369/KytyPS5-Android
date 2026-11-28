@@ -12,6 +12,7 @@ std::atomic<bool>     g_enabled {false};
 std::atomic<uint64_t> g_hle_calls {0};
 std::atomic<uint64_t> g_gpu_faults {0};
 std::atomic<uint64_t> g_flips {0};
+std::atomic<uint64_t> g_generated_presents {0};
 std::atomic<uint64_t> g_audio_underruns {0};
 std::atomic<uint32_t> g_hle_by_id[kMaxHleIds] {};
 
@@ -623,6 +624,7 @@ void Reporter() {
 	uint64_t     last_faults  = 0;
 	uint64_t     last_flips   = 0;
 	uint64_t     last_audio   = 0;
+	uint64_t     last_generated = 0;
 	int          seconds      = 0;
 	auto         last_time    = std::chrono::steady_clock::now();
 	std::unordered_map<int, std::string> wall_names;
@@ -691,11 +693,14 @@ void Reporter() {
 		const uint64_t faults = Detail::g_gpu_faults.load(std::memory_order_relaxed);
 		const uint64_t flips  = Detail::g_flips.load(std::memory_order_relaxed);
 		const uint64_t audio  = Detail::g_audio_underruns.load(std::memory_order_relaxed);
+		const uint64_t generated = Detail::g_generated_presents.load(std::memory_order_relaxed);
 
 		char head[256];
 		std::snprintf(head, sizeof(head),
-		              "[perf] flips/s=%.1f hle/s=%.0f gpu_faults/s=%.0f audio_underruns=%llu cpu=%.0f%% |",
-		              static_cast<double>(flips - last_flips) / dt, static_cast<double>(hle - last_hle) / dt,
+		              "[perf] flips/s=%.1f shown/s=%.1f hle/s=%.0f gpu_faults/s=%.0f audio_underruns=%llu cpu=%.0f%% |",
+		              static_cast<double>(flips - last_flips) / dt,
+		              static_cast<double>((flips - last_flips) + (generated - last_generated)) / dt,
+		              static_cast<double>(hle - last_hle) / dt,
 		              static_cast<double>(faults - last_faults) / dt,
 		              static_cast<unsigned long long>(audio - last_audio),
 		              static_cast<double>(window.total) / (dt * 10.0));
@@ -724,6 +729,7 @@ void Reporter() {
 		last_faults = faults;
 		last_flips  = flips;
 		last_audio  = audio;
+		last_generated = generated;
 		if (++seconds % kProfileDumpSeconds == 0) {
 			DumpProfile(profile, symbolizer, kProfileDumpSeconds);
 			profile = {};

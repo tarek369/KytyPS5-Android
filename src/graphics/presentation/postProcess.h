@@ -39,9 +39,11 @@ struct QualitySettings {
 /// - Image quality, once per guest frame: SMAA at render resolution, the upscaler to the screen
 ///   resolution (the bilinear blit of the presentation by default), then RCAS sharpening. Its
 ///   output feeds the effects chain and the presentation blit.
-/// - The effects chain, on every presented frame (guest frames; frame generation is not available): a list of
-///   single-pass effects (bloom, CRT, colour grading...) applied in the user's order at screen
-///   resolution. every frame shown gets the same look.
+/// - CapyPS5 Framegen (frameGen.h), between the two: it ingests the output of the image quality
+///   passes, so generated frames are made from enhanced frames and never pay the upscaler again.
+/// - The effects chain, on every presented frame (guest or generated): a list of single-pass
+///   effects (bloom, CRT, colour grading...) applied in the user's order at screen resolution.
+///   Every frame shown gets the same look.
 ///
 /// Every pass is a fullscreen fragment pass into a colour attachment (render targets keep their
 /// framebuffer compression on Adreno, which storage images may lose). Images hold the encoded

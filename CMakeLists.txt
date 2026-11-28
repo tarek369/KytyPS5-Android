@@ -392,6 +392,28 @@ foreach(shader_name IN ITEMS sharpen bloom blur crt scanlines vignette chroma gr
 endforeach()
 list(APPEND kyty_emulator_src ${post_process_shader_headers})
 
+# CapyPS5 Framegen (presentation): motion search and interpolation between presented guest frames.
+# Ported from CapyPS5 (github.com/Ghael-V/CapyPS5, GPL-2.0). Compute passes; see frameGen.h.
+set(frame_gen_generated_dir "${PROJECT_BINARY_DIR}/frame_gen_shaders")
+foreach(shader_name IN ITEMS luma search median project still generate)
+	set(shader_source "${gpu_tiler_shader_dir}/frame_gen_${shader_name}.comp")
+	set(shader_spv "${frame_gen_generated_dir}/frame_gen_${shader_name}.spv")
+	set(shader_header "${frame_gen_generated_dir}/frame_gen_${shader_name}_spv.h")
+	string(TOUPPER "FRAME_GEN_${shader_name}_SPV" shader_symbol)
+	add_custom_command(
+		OUTPUT "${shader_header}"
+		COMMAND ${CMAKE_COMMAND} -E make_directory "${frame_gen_generated_dir}"
+		COMMAND "${KYTY_GLSLANG_VALIDATOR}" -V --target-env vulkan1.3 -Os
+		        -o "${shader_spv}" "${shader_source}"
+		COMMAND ${CMAKE_COMMAND} -DINPUT=${shader_spv} -DOUTPUT=${shader_header}
+		        -DSYMBOL=${shader_symbol} -P "${KYTY_SOURCE_DIR}/embed_spirv.cmake"
+		DEPENDS "${shader_source}"
+		VERBATIM
+	)
+	list(APPEND frame_gen_shader_headers "${shader_header}")
+endforeach()
+list(APPEND kyty_emulator_src ${frame_gen_shader_headers})
+
 list(APPEND kyty_emulator_src
 	"${KYTY_SOURCE_DIR}/emulator.h"
 	"${KYTY_SOURCE_DIR}/emulator.cpp"
@@ -507,6 +529,12 @@ add_executable(present_fx_config_tests EXCLUDE_FROM_ALL
 	"${KYTY_SOURCE_DIR}/graphics/presentation/presentFxConfig.cpp"
 )
 target_include_directories(present_fx_config_tests PRIVATE ${inc_headers})
+
+add_executable(frame_gen_pacer_tests EXCLUDE_FROM_ALL
+	"${KYTY_TESTS_DIR}/FrameGenPacerTests.cpp"
+	"${KYTY_SOURCE_DIR}/graphics/presentation/frameGenPacer.cpp"
+)
+target_include_directories(frame_gen_pacer_tests PRIVATE ${inc_headers})
 
 add_executable(archive_file_tests EXCLUDE_FROM_ALL
 	"${KYTY_TESTS_DIR}/ArchiveFileTests.cpp"
@@ -919,6 +947,7 @@ if(BUILD_TESTING)
 	add_test(NAME page_manager COMMAND $<TARGET_FILE:page_manager_tests>)
 	add_test(NAME perf_waits COMMAND $<TARGET_FILE:perf_waits_tests>)
 	add_test(NAME present_fx_config COMMAND $<TARGET_FILE:present_fx_config_tests>)
+	add_test(NAME frame_gen_pacer COMMAND $<TARGET_FILE:frame_gen_pacer_tests>)
 	add_test(NAME archive_file COMMAND $<TARGET_FILE:archive_file_tests>)
 	add_test(NAME exfat_image COMMAND $<TARGET_FILE:exfat_image_tests>)
 	add_test(NAME trophy_system COMMAND $<TARGET_FILE:trophy_system_tests>)

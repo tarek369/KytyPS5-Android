@@ -9,9 +9,14 @@
 #include "gpu_blit_shaders/gpu_video_out_overlay_spv.h"
 #include "graphics/host_gpu/graphicContext.h"
 #include "graphics/host_gpu/gpuFatal.h"
+#include "graphics/host_gpu/renderer/liveKnobs.h"
 #include "graphics/host_gpu/renderer/render.h"
 #include "graphics/host_gpu/renderer/renderContext.h"
 #include "graphics/host_gpu/vulkanCommon.h"
+#include "common/perfStats.h"
+#include "common/timer.h"
+#include "graphics/presentation/frameGen.h"
+#include "graphics/presentation/frameGenPacer.h"
 #include "graphics/presentation/postProcess.h"
 #include "graphics/presentation/presentFxConfig.h"
 #include "graphics/presentation/presenter.h"
@@ -360,10 +365,7 @@ struct Presenter::Impl {
 			LOGF("Present fx: KYTY_EARLY_DEPTH=%d is not available in this build; ignored\n",
 			     fx.early_depth);
 		}
-		if (fx.frame_gen) {
-			LOGF("Present fx: KYTY_FRAMEGEN=1 requested, frame generation is not available in this "
-			     "build; ignored\n");
-		}
+		// KYTY_FRAMEGEN is only the starting value of the live `framegen` knob (FrameGenWanted).
 	}
 
 	// The post-processor for this frame, or null: nothing requested, no support, or a frame it
@@ -440,7 +442,15 @@ struct Presenter::Impl {
 		cache.UpdateImage(image_id);
 		return image;
 	}
-	void Present();
+	void Present(const FrameGenPacer::Step* step = nullptr);
+	// A guest frame (bus 0 changed): CapyPS5 Framegen scheduling, then the presentation.
+	void PresentGuestFrame();
+	// The knob (KYTY_FRAMEGEN, live `framegen`) and the generator it needs.
+	[[nodiscard]] bool FrameGenWanted();
+	[[nodiscard]] bool EnsureFrameGen();
+	void               ResetFrameGen();
+	void RecordFrameGen(vk::CommandBuffer command, const FrameGenPacer::Step& step,
+	                    Frame* frame, VulkanImage* enhanced, VulkanImage*& generated);
 
 	RenderContext&        renderer;
 	WindowContext&        window;
@@ -454,6 +464,11 @@ struct Presenter::Impl {
 	std::unique_ptr<PostProcessor>  post;
 	bool                            post_unsupported = false;
 	uint64_t                        guest_serial     = 0; // changes with every submitted frame
+	// CapyPS5 Framegen. The generator exists only while the knob is on.
+	std::unique_ptr<FrameGenerator> frame_gen;
+	FrameGenPacer                   pacer;
+	bool                            frame_gen_on          = false; // the knob, as last read
+	bool                            frame_gen_unsupported = false; // disabled for good (logged)
 };
 
 vk::SurfaceFormatKHR Swapchain::SelectFormat() {
@@ -1169,7 +1184,121 @@ void Presenter::Present(std::span<const Layer> layers) {
 		}
 		previous = layer;
 	}
-	m_impl->Present();
+	if (std::ranges::any_of(layers, [](const Layer& layer) { return layer.bus == 0; })) {
+		m_impl->PresentGuestFrame();
+	} else {
+		m_impl->Present();
+	}
+}
+
+bool Presenter::PresentGenerated() {
+	Common::LockGuard lock(m_impl->present_mutex);
+	auto&             impl = *m_impl;
+	if (!impl.pacer.Pending()) {
+		return false; // the common case, and the only one when frame generation is off
+	}
+	if (impl.frame_gen == nullptr) {
+		impl.pacer.Reset();
+		return false;
+	}
+	const auto step = impl.pacer.OnIdleTick();
+	impl.Present(&step);
+	return true;
+}
+
+bool Presenter::Impl::FrameGenWanted() {
+	if (frame_gen_unsupported) {
+		return false;
+	}
+	// KYTY_FRAMEGEN is the default; `framegen=0|1` in the live knob file (KYTY_LIVE_KNOBS=1)
+	// overrides it while the game runs.
+	const bool want = LiveKnobs::Int("framegen", fx.frame_gen ? 1 : 0) != 0;
+	if (want != frame_gen_on) {
+		frame_gen_on = want;
+		LOGF("Present fx: CapyPS5 Framegen %s\n", want ? "on" : "off");
+		ResetFrameGen();
+		if (!want) {
+			frame_gen.reset(); // frees its images and pipelines: zero cost while off
+		}
+	}
+	return want;
+}
+
+bool Presenter::Impl::EnsureFrameGen() {
+	if (frame_gen != nullptr) {
+		return true;
+	}
+	auto generator = std::make_unique<FrameGenerator>(window.graphic_ctx);
+	if (!generator->Supported()) {
+		LOGF("Present fx: CapyPS5 Framegen is not supported by this GPU (needs compute subgroup "
+		     "arithmetic, push descriptors and rgba8 storage images); disabled\n");
+		frame_gen_unsupported = true;
+		frame_gen_on          = false;
+		pacer.Reset();
+		return false; // the generator's destructor releases whatever it created
+	}
+	frame_gen = std::move(generator);
+	return true;
+}
+
+void Presenter::Impl::ResetFrameGen() {
+	pacer.Reset();
+	if (frame_gen != nullptr) {
+		frame_gen->Reset();
+	}
+}
+
+void Presenter::Impl::PresentGuestFrame() {
+	// Constant while the knob is off: one cached read and nothing else.
+	if (!FrameGenWanted()) {
+		Present();
+		return;
+	}
+	const auto* frame  = layers[0].frame;
+	const auto  format = frame != nullptr ? frame->image.format : vk::Format::eUndefined;
+	const bool  eligible =
+	    frame != nullptr && !frame->blank && !frame->hdr &&
+	    (format == vk::Format::eR8G8B8A8Unorm || format == vk::Format::eB8G8R8A8Unorm ||
+	     format == vk::Format::eR8G8B8A8Srgb || format == vk::Format::eB8G8R8A8Srgb);
+	if (!eligible || !EnsureFrameGen()) {
+		// Blank, HDR or unusual frames break the pair of frames the motion is searched between.
+		ResetFrameGen();
+		Present();
+		return;
+	}
+	static constexpr int64_t kDefaultMaxGenerated = 2;
+	const auto               max_generated        = static_cast<uint32_t>(std::clamp<int64_t>(
+        LiveKnobs::Int("framegen_max", kDefaultMaxGenerated), 1, FrameGenPacer::MAX_GENERATED));
+	const auto               step = pacer.OnGuestFrame(Common::Timer::QueryPerformanceCounter(),
+	                                                   Common::Timer::QueryPerformanceFrequency(),
+	                                                   Config::GetVblankFrequency(), max_generated);
+	Present(&step);
+}
+
+void Presenter::Impl::RecordFrameGen(vk::CommandBuffer command, const FrameGenPacer::Step& step,
+                                     Frame* frame, VulkanImage* enhanced,
+                                     VulkanImage*& generated) {
+	if (step.ingest) {
+		// The generator works on what the presentation would show before the effects chain: the
+		// enhanced frame when the image quality passes ran, else the guest frame as it is.
+		VulkanImage* source = enhanced;
+		if (source == nullptr) {
+			frame->Transit(command, vk::ImageLayout::eTransferSrcOptimal,
+			               vk::AccessFlagBits2::eTransferRead);
+			source = &frame->image;
+		}
+		frame_gen->Ingest(command, *source, {source->extent.width, source->extent.height});
+	}
+	if (!step.generate) {
+		return;
+	}
+	if (step.ingest && !frame_gen->Analyze(command)) {
+		pacer.CancelPending(); // no previous frame to generate from yet
+		return;
+	}
+	frame_gen->Generate(command, step.t);
+	frame_gen->ReleaseOutput(command);
+	generated = &frame_gen->Output();
 }
 
 void Presenter::ClearLayer(int bus) {
@@ -1215,12 +1344,15 @@ bool Presenter::Impl::EnsureSurface() {
 	}
 }
 
-void Presenter::Impl::Present() {
+void Presenter::Impl::Present(const FrameGenPacer::Step* step) {
 	KYTY_PROFILER_FUNCTION();
 
 	if (!EnsureSurface()) {
 		// No window surface (Android background): drop the frame. The caller still completes the
-		// flip for the guest.
+		// flip for the guest. Frames shown from here on are not a continuation of the last pair.
+		if (step != nullptr) {
+			ResetFrameGen();
+		}
 		return;
 	}
 
@@ -1237,6 +1369,9 @@ void Presenter::Impl::Present() {
 	    !RecoverSwapchain(Swapchain::Status::Recreate)) {
 		return;
 	}
+	bool frame_gen_recorded = step == nullptr || frame_gen == nullptr || main_frame == nullptr ||
+	                          main_frame->blank;
+	VulkanImage* generated_source = nullptr;
 	for (uint32_t attempt = 0; attempt < 2; attempt++) {
 		auto status = swapchain.AcquireNextImage(present_scheduler);
 		if (status != Swapchain::Status::Success) {
@@ -1252,16 +1387,29 @@ void Presenter::Impl::Present() {
 		    overlay_visual.active && swapchain.PrepareSystemOverlay();
 		Frame*       main_frame_ptr = layers[0].frame;
 		VulkanImage* post_source    = nullptr;
-		if (auto* processor = PostFor(main_frame_ptr); processor != nullptr) {
+		VulkanImage* enhanced       = nullptr;
+		auto*        processor      = PostFor(main_frame_ptr);
+		if (processor != nullptr) {
 			post_source = &main_frame_ptr->image;
 			if (fx.QualityActive()) {
 				post_source = &processor->Enhance(command.Handle(), *post_source,
 				                                  swapchain.Extent(), guest_serial);
+				enhanced    = post_source;
 			}
-			if (processor->HasEffects()) {
-				post_source = &processor->ApplyEffects(command.Handle(), *post_source,
-				                                       swapchain.Extent());
-			}
+		}
+		// Order: image quality (once per guest frame) -> CapyPS5 Framegen -> effects chain (every
+		// frame shown, generated ones included). A retried presentation reuses the generated
+		// frame recorded by the first attempt.
+		if (!frame_gen_recorded) {
+			frame_gen_recorded = true;
+			RecordFrameGen(command.Handle(), *step, main_frame_ptr, enhanced, generated_source);
+		}
+		if (generated_source != nullptr) {
+			post_source = generated_source;
+		}
+		if (processor != nullptr && processor->HasEffects()) {
+			post_source = &processor->ApplyEffects(command.Handle(), *post_source,
+			                                       swapchain.Extent());
 		}
 		const auto filter = fx.upscaler == Upscaler::Nearest && !fx.NeedsPostProcessor()
 		                        ? vk::Filter::eNearest
@@ -1284,7 +1432,13 @@ void Presenter::Impl::Present() {
 
 		presented_overlay_revision.store(overlay_visual.revision, std::memory_order_release);
 		window.loop.presented_frames.fetch_add(1, std::memory_order_relaxed);
+		if (generated_source != nullptr) {
+			Common::PerfStats::CountGeneratedPresent();
+		}
 		return;
+	}
+	if (step != nullptr) {
+		ResetFrameGen();
 	}
 	LOGF("Vulkan presentation retry exhausted; dropping frame\n");
 }

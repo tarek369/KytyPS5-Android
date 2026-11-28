@@ -97,6 +97,9 @@ void TestFrameGen() {
 	Check(!Parse({{"KYTY_FRAMEGEN", "0"}}).settings.frame_gen, "framegen off");
 	Check(Parse({{"KYTY_FRAMEGEN", "2"}}).warnings.size() == 1, "framegen garbage warns");
 	Check(!Parse({{"KYTY_FRAMEGEN", "1"}}).settings.Active(), "framegen alone is not a pass");
+	Check(DescribePresentFx(Parse({{"KYTY_FRAMEGEN", "1"}}).settings).find("not available") ==
+	          std::string::npos,
+	      "framegen is described as available");
 }
 
 void TestDescribe() {

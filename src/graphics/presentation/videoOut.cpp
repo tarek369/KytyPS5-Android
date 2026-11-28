@@ -901,6 +901,10 @@ void VideoOutDriver::Impl::PresentThread(std::stop_token token) {
 		bool presented = m_flip_queue.Flip(0);
 		if (presented) {
 			UpdateGameStep(game_step, frame_begin, frequency, refresh);
+		} else {
+			// CapyPS5 Framegen: a tick without a guest flip shows the next generated frame (or
+			// the guest frame they lead to). Not a flip: no game step, flip stats or events.
+			presented = m_presenter.PresentGenerated();
 		}
 		if (!presented && m_presenter.NeedsSystemOverlayRefresh()) {
 			if (m_presenter.PresentLastFrame()) {
