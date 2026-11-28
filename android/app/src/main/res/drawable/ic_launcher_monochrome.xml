@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <!-- Nebula icon, monochrome layer for Android 13+ themed icons: the two console panels and the star. -->
+    <!-- KytyPS5 icon, monochrome layer for Android 13+ themed icons: the two console panels and the star. -->
     <group android:translateX="22.627" android:translateY="22.627" android:scaleX="0.2451" android:scaleY="0.2451">
         <path android:fillColor="#FFFFFFFF" android:pathData="M106,40 L106,214 C94,222 78,228 60,230 C72,186 82,150 80,120 C78,84 64,52 42,26 C64,26 88,32 106,40 Z"/>
         <path android:fillColor="#FFFFFFFF" android:pathData="M150,40 L150,214 C162,222 178,228 196,230 C184,186 174,150 176,120 C178,84 192,52 214,26 C192,26 168,32 150,40 Z"/>

@@ -9,7 +9,7 @@ object AboutTab {
     fun build(env: TabEnv): View = LinearLayout(env.activity).apply {
         orientation = LinearLayout.VERTICAL
         val activity = env.activity
-        addView(OptionRow.option(activity, "Nebula", "Version ${env.host.versionName()}. Based on KytyPS5.", OptionRow.note(activity, "Licensed under GPL-2.0-only.")))
+        addView(OptionRow.option(activity, "KytyPS5", "Version ${env.host.versionName()}.", OptionRow.note(activity, "Licensed under GPL-2.0-only.")))
         addView(OptionRow.option(activity, "Emulator library", "The native emulator the launcher starts for each game.", OptionRow.note(activity, env.host.nativeLibraryStatus())))
     }
 }

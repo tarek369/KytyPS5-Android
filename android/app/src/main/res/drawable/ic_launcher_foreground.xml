@@ -2,7 +2,7 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <!-- Nebula icon foreground: a console seen from the front (two white curved side panels around a dark
+    <!-- KytyPS5 icon foreground: a console seen from the front (two white curved side panels around a dark
          core with teal light strips) and a teal star on the core. No third-party logo or wordmark.
          Drawn on a 256 grid and scaled into the 66 dp adaptive-icon safe zone. -->
     <group android:translateX="22.627" android:translateY="22.627" android:scaleX="0.2451" android:scaleY="0.2451">
