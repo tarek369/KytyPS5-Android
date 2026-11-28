@@ -251,7 +251,10 @@ class LibraryScreen(
             val pad = context.dp(Theme.SPACE_L)
             setPadding(pad, pad, pad, 0)
         }
-        body.addView(hero.root, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        // The hero's key art stretches to whatever height it gets; cap it so the game grid always shows.
+        val heroShare = if (wide) HERO_SHARE_WIDE else HERO_SHARE_TALL
+        val heroHeight = (context.resources.displayMetrics.heightPixels * heroShare).toInt()
+        body.addView(hero.root, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, heroHeight))
         body.addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
             topMargin = context.dp(Theme.SPACE_S)
         })
@@ -293,7 +296,12 @@ class LibraryScreen(
     }
 
     private companion object {
+        /** Share of the screen height the hero may take: landscape, then portrait. */
+        const val HERO_SHARE_WIDE = 0.52f
+        const val HERO_SHARE_TALL = 0.42f
+
         const val PRESS_ALPHA = 0x66FFFFFF
         val HINTS = listOf("Ⓐ" to "Play", "Ⓨ" to "Game options", "Start" to "Settings", "L1 / R1" to "Tabs")
     }
+
 }
