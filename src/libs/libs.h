@@ -10,6 +10,12 @@
 
 #include <fmt/format.h>
 
+#include <algorithm>
+#include <atomic>
+#include <cstdlib>
+#include <string>
+#include <string_view>
+
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
 #define PRINT_NAME_ENABLED g_print_name
 
@@ -72,7 +78,7 @@
 
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
 #define PRINT_NAME()                                                                               \
-	if (PRINT_NAME_ENABLED) {                                                                      \
+	if (PRINT_NAME_ENABLED || Libs::HleTraceActive()) {                                            \
 		Libs::PrintName(g_library, g_module, __func__);                                              \
 	}
 
@@ -82,9 +88,46 @@ class SymbolDatabase;
 
 namespace Libs {
 
+// KYTY_HLE_TRACE=<substring>[,<substring>...] traces every HLE call whose library/module/function
+// name contains one of the substrings (all calls when it is "1" or "all"), on every thread.
+// Resolved lazily on the first call because --env is applied after static initialisation.
+inline std::atomic<int8_t> g_hle_trace_state {0}; // 0 unknown, 1 off, 2 on
+
+[[gnu::noinline]] inline bool HleTraceResolve() {
+	const char* env = std::getenv("KYTY_HLE_TRACE");
+	const bool  on  = env != nullptr && env[0] != '\0' && std::string_view(env) != "0";
+	g_hle_trace_state.store(on ? 2 : 1, std::memory_order_relaxed);
+	return on;
+}
+
+inline bool HleTraceActive() {
+	const auto st = g_hle_trace_state.load(std::memory_order_relaxed);
+	return st == 2 || (st == 0 && HleTraceResolve());
+}
+
+inline bool HleTraceMatches(const char* library, const char* module, const char* function) {
+	const std::string_view filter(std::getenv("KYTY_HLE_TRACE"));
+	if (filter == "1" || filter == "all") {
+		return true;
+	}
+	const std::string name = std::string(library) + "::" + module + "::" + function;
+	size_t            pos  = 0;
+	while (pos <= filter.size()) {
+		const size_t end = std::min(filter.find(',', pos), filter.size());
+		const auto   tok = filter.substr(pos, end - pos);
+		if (!tok.empty() && name.find(tok) != std::string::npos) {
+			return true;
+		}
+		pos = end + 1;
+	}
+	return false;
+}
+
 // Keep the formatting path from inflating fiber functions' stack frames under LTO.
 [[gnu::noinline]] inline void PrintName(const char* library, const char* module, const char* function) {
-	if (Log::GetDirection() != Log::Direction::Silent) {
+	if (Log::GetDirection() != Log::Direction::Silent &&
+	    (g_hle_trace_state.load(std::memory_order_relaxed) != 2 ||
+	     HleTraceMatches(library, module, function))) {
 		const auto elapsed_ms      = static_cast<uint64_t>(Loader::Timer::GetTimeMs());
 		const auto print_name_time = fmt::format(
 		    "{:02}:{:02}:{:02}.{:03}", elapsed_ms / 3600000, (elapsed_ms / 60000) % 60,
