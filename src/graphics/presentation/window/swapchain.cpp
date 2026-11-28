@@ -1278,7 +1278,10 @@ void Presenter::Impl::PresentGuestFrame() {
 	const bool  eligible =
 	    frame != nullptr && !frame->blank && !frame->hdr &&
 	    (format == vk::Format::eR8G8B8A8Unorm || format == vk::Format::eB8G8R8A8Unorm ||
-	     format == vk::Format::eR8G8B8A8Srgb || format == vk::Format::eB8G8R8A8Srgb);
+	     format == vk::Format::eR8G8B8A8Srgb || format == vk::Format::eB8G8R8A8Srgb ||
+	     // 10-bit SDR output (Astro Bot flips A2R10G10B10): Ingest blits it into the generator's
+	     // 8-bit frames, which converts the format.
+	     format == vk::Format::eA2R10G10B10UnormPack32 || format == vk::Format::eA2B10G10R10UnormPack32);
 	if (!eligible || !EnsureFrameGen()) {
 		// Blank, HDR or unusual frames break the pair of frames the motion is searched between.
 		fg_stats.skip_ineligible++;
