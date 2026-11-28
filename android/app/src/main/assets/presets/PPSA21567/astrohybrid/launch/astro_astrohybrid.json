@@ -95,6 +95,46 @@
      "patch": "????????97??????"
     }
    ]
+  },
+  {
+   "name": "Output resolution 3840x2160 -> 1920x1080 (default output size constants)",
+   "enabled": true,
+   "memory": [
+    {
+     "pattern": "48B8000F000070080000BF50000000",
+     "patch": "48B88007000038040000"
+    },
+    {
+     "pattern": "48B8000F000070080000C605",
+     "patch": "48B88007000038040000"
+    },
+    {
+     "pattern": "48B8000F000070080000C5F81185D0",
+     "patch": "48B88007000038040000"
+    }
+   ]
+  },
+  {
+   "name": "Post-processing target 2432x1368 -> 1920x1080 (size selections)",
+   "enabled": true,
+   "memory": [
+    {
+     "pattern": "bb80090000b9700800",
+     "patch": "bb80070000"
+    },
+    {
+     "pattern": "41bc5805000080b85001",
+     "patch": "41bc38040000"
+    },
+    {
+     "pattern": "ba80090000be700800",
+     "patch": "ba80070000"
+    },
+    {
+     "pattern": "bf580500004c8db330",
+     "patch": "bf38040000"
+    }
+   ]
   }
  ]
 }
