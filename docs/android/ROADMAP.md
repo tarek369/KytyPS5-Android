@@ -29,6 +29,17 @@ saying which so work isn't duplicated.
 6. **Resolution patches for more titles.** This follows the Astro `perf720` method: find the render-size tables
    in rodata, ship a `--game-patch` JSON in a preset. See `android/app/src/main/assets/presets/PPSA21567/perf720/`.
 
+7. **Native ARM64 game code via static recompilation (research).** `ps5lift` (oberonlift's AnyPS5 fork, PRs
+   #15798-#15807 there, declined upstream as out of scope) lifts a PS5 executable and its modules from x86-64 to
+   LLVM IR and compiles them ahead of time to aarch64, with no interpreter or JIT at run time; the original DOOM
+   (PPSA99666) runs to the end of a timedemo. For us it would replace FEXCore for a game's own code while our HLE
+   libraries stay native ARM64. First step: build it, lift Vampire Survivors or a small title, and compare CPU time
+   with FEX. Risks: self-modifying/JIT code in games, indirect-call dispatch cost, per-title lift step.
+8. **AnyPS5 HLE libraries for compatibility.** AnyPS5 (GPL-2.0-only, compatible) has fuller NGS2 audio, AJM codecs,
+   APR/AMM command buffers and fibers; port pieces where a game hits a gap in ours. Running AnyPS5's converted
+   x86 programs under Box64/FEX/Winlator was considered and rejected: every system library would run translated,
+   where ours run native ARM64, and the 39-bit address limit still applies.
+
 ## Known problems
 
 - Astro Bot: blocky edges in Performance mode (half-rate RT edges); a sky stripe with the `kyty-a830 v4` driver
