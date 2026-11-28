@@ -6,8 +6,10 @@ package com.kytyps5.android.presets
  * - presets are taken in the order given (GamePresets passes them sorted by id); for a single-value
  *   option (an env variable, --render-scale, --game-patch) the first preset that sets it wins and the
  *   others are reported as conflicts;
- * - a preset's --render-scale / --game-patch replace the ones already on the command line (the
- *   emulator rejects a second --game-patch, and the preset is the user's explicit choice);
+ * - a preset's --render-scale replaces the one already on the command line (the launcher's global
+ *   setting; the preset is the user's explicit choice);
+ * - a --game-patch already on the command line wins over a preset's: the launcher never adds one
+ *   itself, so it was passed explicitly (e.g. through adb), and the emulator rejects a second one;
  * - env variables become --env NAME=VALUE after everything else, so they win over the same variable
  *   set earlier on the command line (src/main.cpp applies --env in order).
  */
@@ -64,7 +66,9 @@ object PresetLaunchArgs {
     /** [base] with [plan]'s arguments appended and the options they replace removed. */
     fun apply(base: Array<String>, plan: Plan): Array<String> {
         if (plan.isEmpty) return base
-        val replaced = setOf(FLAG_RENDER_SCALE, FLAG_GAME_PATCH).filter { it in plan.args }.toSet()
+        val explicitPatch = FLAG_GAME_PATCH in base
+        val planArgs = if (explicitPatch) withoutOption(plan.args, FLAG_GAME_PATCH) else plan.args
+        val replaced = setOf(FLAG_RENDER_SCALE).filter { it in planArgs }.toSet()
         val kept = ArrayList<String>(base.size)
         var index = 0
         while (index < base.size) {
@@ -75,6 +79,20 @@ object PresetLaunchArgs {
             kept += base[index]
             index++
         }
-        return (kept + plan.args).toTypedArray()
+        return (kept + planArgs).toTypedArray()
+    }
+
+    private fun withoutOption(args: List<String>, flag: String): List<String> {
+        val out = ArrayList<String>(args.size)
+        var index = 0
+        while (index < args.size) {
+            if (args[index] == flag) {
+                index += 2
+                continue
+            }
+            out += args[index]
+            index++
+        }
+        return out
     }
 }

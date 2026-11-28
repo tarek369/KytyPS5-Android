@@ -74,10 +74,9 @@ class PresetLaunchArgsTest {
     }
 
     @Test
-    fun applyReplacesScaleAndPatchAndAppendsEnvLast() {
+    fun applyReplacesScaleAndAppendsEnvLast() {
         val base = arrayOf(
-            "--data-dir", "/d", "--game", "/g", "--render-scale", "0.5", "--env", "KYTY_RT_HALF=2",
-            "--game-patch", "/old.json", "--perf-stats",
+            "--data-dir", "/d", "--game", "/g", "--render-scale", "0.5", "--env", "KYTY_RT_HALF=2", "--perf-stats",
         )
 
         val merged = PresetLaunchArgs.apply(base, PresetLaunchArgs.plan(listOf(perf)))
@@ -89,6 +88,18 @@ class PresetLaunchArgsTest {
                 "--render-scale", "0.75",
                 "--game-patch", "/data/files/_GamePresets/PPSA21567/perf720.launch/p.json",
             ),
+            merged,
+        )
+    }
+
+    @Test
+    fun explicitGamePatchWinsOverPresetPatch() {
+        val base = arrayOf("--game", "/g", "--game-patch", "/mine.json")
+
+        val merged = PresetLaunchArgs.apply(base, PresetLaunchArgs.plan(listOf(perf)))
+
+        assertArrayEquals(
+            arrayOf("--game", "/g", "--game-patch", "/mine.json", "--env", "KYTY_RT_HALF=1", "--render-scale", "0.75"),
             merged,
         )
     }
