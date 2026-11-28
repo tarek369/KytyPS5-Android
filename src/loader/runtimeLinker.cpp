@@ -1504,6 +1504,11 @@ void RuntimeLinker::Execute(const std::filesystem::path& game_patch) {
 			EXIT("Failed to apply game cheat\n");
 		}
 	}
+	// Real-time game speed (Astro Bot): the frame-rate block is found by its values on any build.
+	if (const char* speed = std::getenv("KYTY_GAME_SPEED");
+	    speed != nullptr && std::strcmp(speed, "1") == 0 && !m_programs.empty()) {
+		GamePatch::LocateGameStep(m_programs.front());
+	}
 	if (libc != nullptr && libc->dynamic_info->init_vaddr != 0) {
 		StartModule(libc, 0, nullptr, nullptr);
 	}

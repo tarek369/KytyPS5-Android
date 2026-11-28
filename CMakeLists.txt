@@ -596,6 +596,20 @@ target_include_directories(stream_defaults_tests PRIVATE ${inc_headers})
 add_executable(pipe_spin_tests EXCLUDE_FROM_ALL "${KYTY_TESTS_DIR}/PipeSpinTests.cpp")
 target_include_directories(pipe_spin_tests PRIVATE ${inc_headers})
 
+# Byte-pattern game patches (loader), the mods JSON schema, the Astro code-cave patches and the
+# real-time game speed controller; also parses the shipped Astro presets.
+add_executable(game_patch_tests EXCLUDE_FROM_ALL
+	"${KYTY_TESTS_DIR}/GamePatchTests.cpp"
+	"${KYTY_SOURCE_DIR}/loader/patternScan.cpp"
+	"${KYTY_SOURCE_DIR}/loader/gamePatchPlan.cpp"
+	"${KYTY_SOURCE_DIR}/loader/astroPatches.cpp"
+	"${KYTY_SOURCE_DIR}/graphics/presentation/gameStep.cpp"
+)
+target_link_libraries(game_patch_tests nlohmann_json::nlohmann_json)
+target_include_directories(game_patch_tests PRIVATE ${inc_headers})
+target_compile_definitions(game_patch_tests PRIVATE
+	KYTY_ASTRO_PRESETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/android/app/src/main/assets/presets/PPSA21567")
+
 add_executable(fan_auto_policy_tests EXCLUDE_FROM_ALL "${KYTY_TESTS_DIR}/FanAutoPolicyTests.cpp")
 target_include_directories(fan_auto_policy_tests PRIVATE ${inc_headers})
 add_executable(half_rate_tiles_tests EXCLUDE_FROM_ALL "${KYTY_TESTS_DIR}/HalfRateTilesTests.cpp")
@@ -897,6 +911,7 @@ if(BUILD_TESTING)
 	add_test(NAME rtc_format COMMAND $<TARGET_FILE:rtc_format_tests>)
 	add_test(NAME save_data_dialog COMMAND $<TARGET_FILE:save_data_dialog_tests>)
 	add_test(NAME http_uri_parse COMMAND $<TARGET_FILE:http_uri_parse_tests>)
+	add_test(NAME game_patch COMMAND $<TARGET_FILE:game_patch_tests>)
 	add_test(NAME shader_recompiler_compute COMMAND $<TARGET_FILE:shader_recompiler_compute_tests>)
 	add_test(NAME shader_recompiler_alignbyte
 		COMMAND $<TARGET_FILE:shader_recompiler_compute_tests> --alignbyte-only)
@@ -991,6 +1006,7 @@ if(BUILD_TESTING)
 		rtc_format_tests
 		save_data_dialog_tests
 		http_uri_parse_tests
+		game_patch_tests
 	)
 endif()
 

@@ -4,16 +4,21 @@
 #include "common/stringUtils.h"
 #include "common/virtualMemory.h"
 #include "kernel/memory.h"
+#include "loader/astroPatches.h"
 #include "loader/elf.h"
+#include "loader/gamePatchPlan.h"
+#include "loader/patternScan.h"
 #include "loader/runtimeLinker.h"
 #include "loader/systemContent.h"
 
 #include <algorithm>
+#include <atomic>
+#include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
-#include <fstream>
 #include <memory>
-#include <nlohmann/json.hpp>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -24,77 +29,14 @@ namespace {
 
 constexpr uint64_t kPageSize = 0x4000;
 
-struct Write {
-	uint64_t             source_address = 0;
-	uint64_t             target_address = 0;
-	std::vector<uint8_t> off;
-	std::vector<uint8_t> on;
-};
-
-struct Plan {
-	std::string              title_id;
-	std::string              version;
-	std::string              process;
-	std::vector<Write>       writes;
-	std::vector<std::string> mod_names;
-	std::vector<uint64_t>    cave_pages;
-};
-
-using Json = nlohmann::json;
-
-std::unique_ptr<Plan> g_pending_plan;
-std::vector<uint64_t> g_applied_cave_pages;
+std::unique_ptr<Plan>   g_pending_plan;
+std::vector<uint64_t>   g_applied_cave_pages;
+std::set<std::string>   g_applied_builtins;
+std::atomic<uint64_t>   g_game_step_address {0};
 
 bool Fail(std::string* error, std::string message) {
 	*error = std::move(message);
 	return false;
-}
-
-bool ParseBytes(const std::string& text, std::vector<uint8_t>* bytes) {
-	if (text.empty() || (text.size() % 2) != 0) {
-		return false;
-	}
-
-	bytes->resize(text.size() / 2);
-	for (size_t index = 0; index < bytes->size(); index++) {
-		(*bytes)[index] = static_cast<uint8_t>(std::stoul(text.substr(index * 2, 2), nullptr, 16));
-	}
-	return true;
-}
-
-bool LoadPlan(const std::filesystem::path& path, Plan* plan, std::string* error) {
-	std::ifstream file(path, std::ios::binary);
-	if (!file) {
-		return Fail(error, "could not read cheat file");
-	}
-
-	const auto root = Json::parse(file, nullptr, false);
-	if (!root.is_object() || !root.contains("id") || !root.contains("version") ||
-	    !root.contains("process") || !root.contains("mods")) {
-		return Fail(error, "expected a GoldHEN-style mods JSON file");
-	}
-	plan->title_id = root["id"].get<std::string>();
-	plan->version  = root["version"].get<std::string>();
-	plan->process  = root["process"].get<std::string>();
-
-	for (const auto& mod: root["mods"]) {
-		if (!mod.value("enabled", true)) {
-			continue;
-		}
-		const auto name = mod["name"].get<std::string>();
-		plan->mod_names.push_back(name);
-		for (const auto& entry: mod["memory"]) {
-			Write write;
-			write.source_address = std::stoull(entry["offset"].get<std::string>(), nullptr, 16);
-			if (!ParseBytes(entry["off"].get<std::string>(), &write.off) ||
-			    !ParseBytes(entry["on"].get<std::string>(), &write.on) ||
-			    write.off.size() != write.on.size()) {
-				return Fail(error, "invalid mod memory bytes");
-			}
-			plan->writes.push_back(std::move(write));
-		}
-	}
-	return true;
 }
 
 bool ValidateGame(const Plan& plan, const Program* main_program, std::string* error) {
@@ -106,7 +48,8 @@ bool ValidateGame(const Plan& plan, const Program* main_program, std::string* er
 	if (!SystemContentParamSfoGetString("TITLE_ID", &title_id) ||
 	    !SystemContentParamSfoGetString("APP_VER", &version) ||
 	    !Common::EqualNoCase(main_program->file_name.filename().string(), plan.process) ||
-	    !Common::EqualNoCase(title_id, plan.title_id) || version != plan.version) {
+	    !Common::EqualNoCase(title_id, plan.title_id) ||
+	    (!plan.version.empty() && plan.version != "*" && version != plan.version)) {
 		return Fail(error, "cheat file does not match the loaded game");
 	}
 	return true;
@@ -243,6 +186,121 @@ bool ApplyWrites(Plan* plan, const Program& program, std::string* error) {
 	return true;
 }
 
+// Segments of the loaded module that hold file data, as scan regions. Segments without any
+// permission are skipped: the loader may have made them inaccessible.
+std::vector<PatternScan::Region> BuildRegions(const Program& program) {
+	std::vector<PatternScan::Region> regions;
+	if (program.elf == nullptr || program.base_vaddr == 0) {
+		return regions;
+	}
+	const auto* ehdr = program.elf->GetEhdr();
+	const auto* phdr = program.elf->GetPhdr();
+	for (Elf64_Half index = 0; index < ehdr->e_phnum; index++) {
+		const auto& segment = phdr[index];
+		const auto  address = program.base_vaddr + segment.p_vaddr;
+		if (segment.p_type != PT_LOAD || segment.p_filesz == 0 || segment.p_flags == 0 ||
+		    !IsInsideProgram(program, address, segment.p_filesz)) {
+			continue;
+		}
+		regions.push_back({reinterpret_cast<uint8_t*>(address),
+		                   static_cast<size_t>(segment.p_filesz), segment.p_vaddr});
+	}
+	return regions;
+}
+
+void FlushWritten(const Program& program, uint64_t va, size_t size) {
+	if (!Common::VirtualMemory::FlushInstructionCache(program.base_vaddr + va, size)) {
+		::printf("Game patch: could not flush the instruction cache at +0x%llx\n",
+		         static_cast<unsigned long long>(va));
+	}
+}
+
+// One entry's matches, or the reason it cannot be applied. A unique entry needs exactly one match,
+// an "all" entry at least one.
+bool FindEntryMatches(const std::vector<PatternScan::Region>& regions, const PatternEntry& entry,
+                      std::vector<PatternScan::Match>* matches, size_t* count) {
+	if (entry.all) {
+		*matches = PatternScan::ScanAll(regions, entry.pattern);
+		*count   = matches->size();
+		return *count != 0;
+	}
+	const auto result = PatternScan::Scan(regions, entry.pattern, 2);
+	*count            = result.count;
+	if (result.count == 1) {
+		*matches = {result.first};
+	}
+	return result.count == 1;
+}
+
+bool ApplyPatternMod(const PatternMod& mod, const Program& program,
+                     const std::vector<PatternScan::Region>& regions) {
+	std::vector<std::vector<PatternScan::Match>> found(mod.entries.size());
+	for (size_t index = 0; index < mod.entries.size(); index++) {
+		size_t count = 0;
+		if (!FindEntryMatches(regions, mod.entries[index], &found[index], &count)) {
+			::printf("Game patch \"%s\": skipped, entry %zu matched %zu times (%s); this game "
+			         "build differs\n",
+			         mod.name.c_str(), index + 1, count,
+			         mod.entries[index].all ? "need at least 1" : "need exactly 1");
+			return false;
+		}
+	}
+
+	for (size_t index = 0; index < mod.entries.size(); index++) {
+		const auto& entry = mod.entries[index];
+		for (const auto& match: found[index]) {
+			const auto& region = regions[match.region];
+			const auto  offset = match.offset + entry.offset;
+			PatternScan::WritePatch(region.data + offset, entry.patch);
+			FlushWritten(program, region.va + offset, entry.patch.Size());
+			::printf("Game patch \"%s\": entry %zu applied at 0x%llx (module +0x%llx)\n",
+			         mod.name.c_str(), index + 1,
+			         static_cast<unsigned long long>(program.base_vaddr + region.va + offset),
+			         static_cast<unsigned long long>(region.va + offset));
+		}
+	}
+	return true;
+}
+
+bool ApplyBuiltinOnce(const std::string& name, const Program& program,
+                      const std::vector<PatternScan::Region>& regions) {
+	if (g_applied_builtins.count(name) != 0) {
+		return true;
+	}
+	const auto result = AstroPatches::ApplyBuiltin(name, regions);
+	::printf("Game patch %s: %s\n", name.c_str(), result.message.c_str());
+	if (result.applied) {
+		g_applied_builtins.insert(name);
+		for (const auto& range: result.written) {
+			FlushWritten(program, range.va, range.size);
+		}
+	}
+	return result.applied;
+}
+
+void ApplyPatternMods(const Plan& plan, const Program& program) {
+	if (plan.pattern_mods.empty()) {
+		return;
+	}
+	const auto regions = BuildRegions(program);
+	if (regions.empty()) {
+		::printf("Game patch: no readable segments to scan, pattern mods skipped\n");
+		return;
+	}
+	for (const auto& mod: plan.pattern_mods) {
+		if (!ApplyPatternMod(mod, program, regions)) {
+			continue;
+		}
+		bool all_builtins = true;
+		for (const auto& builtin: mod.builtins) {
+			all_builtins = ApplyBuiltinOnce(builtin, program, regions) && all_builtins;
+		}
+		if (all_builtins) {
+			::printf("Successfully applied patch: %s\n", mod.name.c_str());
+		}
+	}
+}
+
 } // namespace
 
 bool Apply(const std::filesystem::path& plan_path, Program* main_program,
@@ -253,6 +311,7 @@ bool Apply(const std::filesystem::path& plan_path, Program* main_program,
 		::printf("Game cheat error: %s\n", error.c_str());
 		return false;
 	}
+	ApplyPatternMods(plan, *main_program);
 	if (plan.writes.empty()) {
 		return true;
 	}
@@ -296,7 +355,33 @@ bool ApplyPending(Program* program) {
 	return true;
 }
 
+bool LocateGameStep(Program* main_program) {
+	if (main_program == nullptr) {
+		return false;
+	}
+	const auto regions = BuildRegions(*main_program);
+	const auto block   = PatternScan::FindFrameRateBlock(regions);
+	if (block.count != 1) {
+		::printf("Game speed: frame-rate block found %zu times, real-time speed off\n", block.count);
+		return false;
+	}
+	// The cloth clamp goes with real-time speed: capes and blankets must not be stepped with the
+	// longer frame times (AstroHybrid F02). A failed clamp does not turn the speed off.
+	ApplyBuiltinOnce(AstroPatches::kClothClamp, *main_program, regions);
+	const auto address = main_program->base_vaddr + block.va;
+	g_game_step_address.store(address);
+	::printf("Game speed: frame-rate block at 0x%llx (module +0x%llx)\n",
+	         static_cast<unsigned long long>(address), static_cast<unsigned long long>(block.va));
+	return true;
+}
+
+uint64_t GameStepAddress() {
+	return g_game_step_address.load();
+}
+
 void Clear() {
+	g_game_step_address.store(0);
+	g_applied_builtins.clear();
 	if (g_pending_plan != nullptr) {
 		ReleaseCaves(&g_pending_plan->cave_pages);
 	}

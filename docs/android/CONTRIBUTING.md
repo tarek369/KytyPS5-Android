@@ -68,6 +68,7 @@ Then rebuild `_Build/android/fex/build`.
 | `KYTY_PIPE_SPIN` | `60` µs | Spin before sleeping in the GPU front/record/walk handoffs; `0` off |
 | `KYTY_CPU_PLACE` | split (`8`) | Prime cores for the GPU front + record threads while pipelined; `0` off |
 | `KYTY_CS_PACK` | on (Turnip) | Pack two small workgroups per host workgroup |
+| `KYTY_GAME_SPEED` | off | Astro Bot real-time step: the loader finds the frame-rate block by its values and every presented frame writes the measured rate (clamped 20..120) there, with the cloth clamp. Auto-on in the Astro game-patch presets; log line `real-time step on @0x...` |
 | `KYTY_TITLE_WORKAROUNDS` | off | Per-title workaround lines |
 | `KYTY_VK_VALIDATION` | off | Vulkan validation layer (core+sync) |
 | `KYTY_PERF_GPU_TOP` / `KYTY_PERF_STACKS` | off | Per-region GPU time / GPU-thread stack sampling |
