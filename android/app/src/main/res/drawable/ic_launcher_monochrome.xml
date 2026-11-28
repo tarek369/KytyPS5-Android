@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Nebula icon, monochrome layer for Android 13+ themed icons. -->
+    <group android:translateX="18.012" android:translateY="21.300" android:scaleX="0.2706" android:scaleY="0.2706">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M54,204 V84 a22,22 0 0 1 40,-12 L158,166 V122 h38 V182 a22,22 0 0 1 -40,12 L92,100 V204 Z"/>
+        <path android:fillColor="#FFFFFFFF" android:pathData="M177,34 L184.4,61.6 L212,69 L184.4,76.4 L177,104 L169.6,76.4 L142,69 L169.6,61.6 Z"/>
+    </group>
+</vector>

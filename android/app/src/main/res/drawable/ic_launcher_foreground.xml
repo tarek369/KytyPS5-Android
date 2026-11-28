@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <!-- Simple gamepad glyph on a transparent background. -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M34,44 L74,44 Q88,44 92,58 L96,76 Q98,88 86,88 Q78,88 74,80 L68,72 L40,72 L34,80 Q30,88 22,88 Q10,88 12,76 L16,58 Q20,44 34,44 Z" />
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Nebula icon foreground ("Star N"): an N whose stroke ends where a new star is born.
+         Drawn on a 256 grid and scaled into the 66 dp adaptive-icon safe zone. -->
+    <group android:translateX="18.012" android:translateY="21.300" android:scaleX="0.2706" android:scaleY="0.2706">
+        <path android:pathData="M177,69m-46,0a46,46 0,1 1,92 0a46,46 0,1 1,-92 0"><aapt:attr name="android:fillColor"><gradient android:type="radial" android:centerX="177" android:centerY="69" android:gradientRadius="46">
+<item android:offset="0" android:color="#A645D8BE"/><item android:offset="1" android:color="#0045D8BE"/></gradient></aapt:attr></path>
+        <path android:fillColor="#FFF2F5FF" android:pathData="M54,204 V84 a22,22 0 0 1 40,-12 L158,166 V122 h38 V182 a22,22 0 0 1 -40,12 L92,100 V204 Z"/>
+        <path android:fillColor="#FF5FF0D4" android:pathData="M177,34 L184.4,61.6 L212,69 L184.4,76.4 L177,104 L169.6,76.4 L142,69 L169.6,61.6 Z"/>
+    </group>
 </vector>

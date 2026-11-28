@@ -102,7 +102,7 @@ class LibraryScreen(
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(Theme.PANEL)
             setPadding(pad, context.dp(Theme.SPACE_M), pad, context.dp(Theme.SPACE_M))
-            addView(Text.display(context, "KytyPS5"))
+            addView(Text.display(context, context.getString(com.kytyps5.android.R.string.app_name)))
             addView(status, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginStart = context.dp(Theme.SPACE_L)
                 marginEnd = context.dp(Theme.SPACE_M)
