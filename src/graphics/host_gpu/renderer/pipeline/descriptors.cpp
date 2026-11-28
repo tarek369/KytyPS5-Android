@@ -1388,8 +1388,15 @@ void RenderExecutor::RecordBindings(vk::CommandBuffer              target,
                                     vk::PipelineBindPoint          pipeline_bind_point,
                                     const PipelineCache::Pipeline& pipeline) {
 	if (m_pending_push) {
-		target.pushConstants(pipeline.pipeline_layout, m_pending_push_stages, 0,
-		                     sizeof(m_pending_push_data), m_pending_push_data.dwords.data());
+		if (pipeline_bind_point == vk::PipelineBindPoint::eGraphics) {
+			// Inside the open pass (ExecutePreparedDraw called RecordShadow::BeginDraw).
+			m_record_shadow.PushConstants(target, pipeline.pipeline_layout, m_pending_push_stages,
+			                              sizeof(m_pending_push_data),
+			                              m_pending_push_data.dwords.data());
+		} else {
+			target.pushConstants(pipeline.pipeline_layout, m_pending_push_stages, 0,
+			                     sizeof(m_pending_push_data), m_pending_push_data.dwords.data());
+		}
 		m_pending_push = false;
 	}
 
@@ -1400,6 +1407,10 @@ void RenderExecutor::RecordBindings(vk::CommandBuffer              target,
 		if (const auto* table = m_context.GetBufferCache().GetBdaPageTableBuffer();
 		    m_address_buffers[0].buffer != nullptr && m_address_buffers[0].buffer != table->Handle()) {
 			m_address_buffers[0] = vk::DescriptorBufferInfo {table->Handle(), 0, table->Size()};
+		}
+		if (pipeline_bind_point == vk::PipelineBindPoint::eGraphics) {
+			RecordShadow::NoteDescriptors(pipeline.uses_push_descriptors,
+			                              static_cast<uint32_t>(m_descriptor_writes.size()));
 		}
 		if (pipeline.uses_push_descriptors) {
 			target.pushDescriptorSetKHR(pipeline_bind_point, pipeline.pipeline_layout, 0,

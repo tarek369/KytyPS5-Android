@@ -66,6 +66,7 @@ constexpr std::array<const char*, static_cast<size_t>(Wait::Count)> kWaitNames =
     "read_fault", "write_fault", "indirect_args", "metadata", "gc",   "fault_buf",
     "swapchain",  "desc",     "prio",        "other",     "fault",    "sync_cmd",
     "suspend",    "flip_done", "wait_idle",
+    "state",      "bind",     "vertex",      "pipeline",  "targets",  "writes",   "emit",
 };
 
 static_assert(kWaitNames.back() != nullptr, "every Wait needs a report name");
@@ -106,7 +107,7 @@ void Detail::LogLongWait(Wait kind, int64_t start_ns, uint64_t ns) {
 	char line[128];
 	std::snprintf(line, sizeof(line), "[perf-event] t=%.1f wait %s%s %.1fms",
 	              static_cast<double>(start_ns) / 1e6,
-	              Index(kind) >= Index(Wait::GuestFault) ? "guest:" : "", kWaitNames[Index(kind)],
+	              Index(kind) >= Index(Wait::GuestFault) && Index(kind) <= Index(Wait::GuestIdle) ? "guest:" : "", kWaitNames[Index(kind)],
 	              static_cast<double>(ns) / 1e6);
 	EmitLine(line);
 }
@@ -414,6 +415,7 @@ std::string TakeWaitSummary(double seconds, uint64_t flips) {
 	AppendWaits(line, "gpu-thread", Wait::GpuIdle, Wait::TimelineQuery, per_frame);
 	AppendWaits(line, "sem", Wait::SemFinish, Wait::SemOther, per_frame);
 	AppendWaits(line, "guest", Wait::GuestFault, Wait::GuestIdle, per_frame);
+	AppendWaits(line, "draw", Wait::DrawState, Wait::DrawEmit, per_frame);
 	return line;
 }
 

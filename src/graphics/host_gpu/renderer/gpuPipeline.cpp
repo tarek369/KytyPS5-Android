@@ -7,6 +7,7 @@
 #include "graphics/guest_gpu/graphicsRun.h"
 #include "graphics/host_gpu/renderer/liveKnobs.h"
 #include "graphics/host_gpu/renderer/pipeSpin.h"
+#include "graphics/host_gpu/renderer/recordShadow.h"
 #include "graphics/host_gpu/renderer/rpStats.h"
 #include "graphics/host_gpu/renderer/submitStats.h"
 #include "graphics/host_gpu/renderer/uploadStats.h"
@@ -73,6 +74,7 @@ void AppendReport(std::string& out, double per_frame) {
 	}
 	RpStats::Append(out, per_frame);
 	SubmitStats::Append(out, per_frame);
+	RecordShadow::Append(out, per_frame);
 	UploadStats::Append(out, per_frame);
 	using WalkFan::Outcome;
 	const auto take = [&](Outcome o) { return static_cast<double>(WalkFan::TakeCount(o)) * per_frame; };

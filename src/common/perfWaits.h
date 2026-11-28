@@ -56,6 +56,15 @@ enum class Wait : uint8_t {
 	GuestSuspendPoint, // AgcSuspendPoint: previous frame's GPU work must complete
 	GuestFlipDone,     // waiting for a flip to complete
 	GuestIdle,         // GuestGpu::WaitForIdle
+	// Draw front-end phases on the thread that records draws (the record thread with
+	// KYTY_GPU_PIPELINE, else the GPU thread); busy time, reported as "draw:" in ms per frame.
+	DrawState,    // PrepareDrawRenderState: render-target and vertex-input description
+	DrawBind,     // PrepareBindings per stage + PrepareGraphicsBindings (images, buffers, uploads)
+	DrawVertex,   // vertex and index buffer acquisition
+	DrawPipeline, // GetGraphicsPipeline (key build + cache lookup)
+	DrawTargets,  // AcquireRenderTargets
+	DrawWrites,   // PrepareBindingWrites (descriptor and push-constant assembly, barriers)
+	DrawEmit,     // from BeginRendering to the draw call (recorded Vulkan commands)
 	Count
 };
 
@@ -173,6 +182,39 @@ public:
 private:
 	Wait    kind_;
 	int64_t start_ns_;
+};
+
+// Times consecutive phases of one operation: Enter() closes the open phase and opens `kind`; the
+// destructor closes the last one. One predictable branch per call while --perf-stats is off.
+class PhaseTimer {
+public:
+	PhaseTimer() = default;
+	~PhaseTimer() { Leave(); }
+	PhaseTimer(const PhaseTimer&)            = delete;
+	PhaseTimer& operator=(const PhaseTimer&) = delete;
+	void Enter(Wait kind) {
+		if (Enabled()) {
+			const auto now = Detail::MonotonicNs();
+			Close(now);
+			kind_     = kind;
+			start_ns_ = now;
+		}
+	}
+	void Leave() {
+		if (start_ns_ != 0) {
+			Close(Detail::MonotonicNs());
+		}
+	}
+
+private:
+	void Close(int64_t now) {
+		if (start_ns_ != 0) {
+			AddWait(kind_, static_cast<uint64_t>(now - start_ns_));
+			start_ns_ = 0;
+		}
+	}
+	Wait    kind_     = Wait::Count;
+	int64_t start_ns_ = 0;
 };
 
 // Names the call site of the timeline-semaphore waits issued on this thread while in scope.

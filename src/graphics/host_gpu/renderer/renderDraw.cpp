@@ -1256,6 +1256,8 @@ GpuPipeline::Prefetch RenderExecutor::PrefetchDraw(CommandBuffer& buffer, bool i
 bool RenderExecutor::PrepareDrawRenderState(CommandBuffer& buffer, const DrawCallInfo& draw,
                                             uint32_t            render_target_slice_offset,
 	                                        DrawRenderState& state) {
+	// Includes the SRT walk (or the wait for its fan-out job) when the front did not prefetch it.
+	const Common::PerfStats::ScopedWait state_timing(Common::PerfStats::Wait::DrawState);
 	const auto& shader_regs       = buffer.GetRegisters().GetShaderRegisters();
 	const auto  color_output_mask = DrawColorOutputMask(buffer.GetRegisters());
 	state.ps_active = buffer.GetShaders().GetPs().ps_regs.data_addr != 0 &&
@@ -1362,23 +1364,24 @@ static PreparedIndexBuffer PrepareIndexBuffer(CommandBuffer&               buffe
 	return prepared;
 }
 
-static void CommitVertexBuffers(vk::CommandBuffer            vk_buffer,
+static void CommitVertexBuffers(RecordShadow& shadow, vk::CommandBuffer vk_buffer,
                                 const PreparedVertexBuffers& prepared) {
 	for (uint32_t i = 0; i < prepared.count; i++) {
 		EXIT_IF(prepared.buffers[i] == nullptr);
 	}
 	if (prepared.count != 0) {
 		// Guest descriptor bounds must survive allocation merging in the cache.
-		vk_buffer.bindVertexBuffers2(0, prepared.count, prepared.buffers.data(),
-		                             prepared.offsets.data(), prepared.sizes.data(), nullptr);
+		shadow.BindVertexBuffers(vk_buffer, prepared.count, prepared.buffers.data(),
+		                         prepared.offsets.data(), prepared.sizes.data());
 	}
 }
 
-static void CommitIndexBuffer(vk::CommandBuffer vk_buffer, const PreparedIndexBuffer& prepared) {
+static void CommitIndexBuffer(RecordShadow& shadow, vk::CommandBuffer vk_buffer,
+                              const PreparedIndexBuffer& prepared) {
 	if (prepared.buffer == nullptr) {
 		return;
 	}
-	vk_buffer.bindIndexBuffer(prepared.buffer, prepared.offset, prepared.type);
+	shadow.BindIndexBuffer(vk_buffer, prepared.buffer, prepared.offset, prepared.type);
 }
 
 static void LogDrawStateIfNeeded(const CommandBuffer& buffer, const DrawCallInfo& draw,
@@ -1629,6 +1632,8 @@ void RenderExecutor::ExecutePreparedDraw(uint64_t submit_id, CommandBuffer& buff
 			(void)cache.FindBuffer(indirect->count_addr, sizeof(uint32_t));
 		}
 	}
+	Common::PerfStats::PhaseTimer phase;
+	phase.Enter(Common::PerfStats::Wait::DrawBind);
 	LogDrawPhase(draw.Name(), "PrepareBindings");
 	auto&                            bindings = m_graphics_bindings;
 	std::array<PreparedBindings*, 4> descriptor_stages {};
@@ -1646,6 +1651,7 @@ void RenderExecutor::ExecutePreparedDraw(uint64_t submit_id, CommandBuffer& buff
 	PrepareGraphicsBindings(stages, std::span {state.color_info, state.color_count});
 	PreparedVertexBuffers vertex_bindings;
 	PreparedIndexBuffer   index_binding;
+	phase.Enter(Common::PerfStats::Wait::DrawVertex);
 	if (!mesh_active) {
 		LogDrawPhase(draw.Name(), "PrepareVertexBuffers");
 		vertex_bindings = AcquireVertexBuffers(buffer, state.vertex_info[0]);
@@ -1655,6 +1661,7 @@ void RenderExecutor::ExecutePreparedDraw(uint64_t submit_id, CommandBuffer& buff
 	if (indirect != nullptr) {
 		indirect_sources = GetIndirectDrawFixup().AcquireSources(*indirect);
 	}
+	phase.Enter(Common::PerfStats::Wait::DrawPipeline);
 	if (draw.IsIndexed()) {
 		LogDrawPhase(draw.Name(), "CreatePipeline");
 	}
@@ -1680,6 +1687,7 @@ void RenderExecutor::ExecutePreparedDraw(uint64_t submit_id, CommandBuffer& buff
 		return;
 	}
 	auto& pipeline = *pipeline_ptr;
+	phase.Enter(Common::PerfStats::Wait::DrawTargets);
 	vk::ImageAspectFlags feedback_aspects;
 	const auto rendering =
 	    AcquireRenderTargets(buffer, state.color_info, state.color_count, state.depth_info,
@@ -1688,6 +1696,7 @@ void RenderExecutor::ExecutePreparedDraw(uint64_t submit_id, CommandBuffer& buff
 	// Resource preparation above may synchronously finish and restart the scheduler. From this
 	// point onward, every operation targets the current command buffer and cannot touch guest
 	// memory.
+	phase.Enter(Common::PerfStats::Wait::DrawWrites);
 	SetDrawDebugPhase(buffer, submit_id, draw, draw.IsIndexed() ? 0x100u : 0x200u);
 	if (state.ps_active && !draw.IsIndexed()) {
 		SetDrawDebugPhase(buffer, submit_id, draw, 0x300u);
@@ -1731,6 +1740,7 @@ void RenderExecutor::ExecutePreparedDraw(uint64_t submit_id, CommandBuffer& buff
 		return;
 	}
 
+	phase.Enter(Common::PerfStats::Wait::DrawEmit);
 	vk::PipelineStageFlags shader_write_stages = {};
 	for (const auto& stage: vertex_stages) {
 		if (HasShaderBufferWrites(stage.stage)) {
@@ -1755,13 +1765,16 @@ void RenderExecutor::ExecutePreparedDraw(uint64_t submit_id, CommandBuffer& buff
 	MarkPassImages(buffer, mesh_emulated ? stages.subspan(1) : stages,
 	               std::span {state.color_info, state.color_count}, state.depth_info);
 	const auto vk_buffer = buffer.PassHandle();
+	// The pass is open: what the shadow tracks is relative to this command buffer and pass.
+	m_record_shadow.BeginDraw(vk_buffer, buffer.PassSerial(), pipeline.pipeline_layout,
+	                          RecordShadow::Mask());
 	if (!mesh_active) {
-		CommitVertexBuffers(vk_buffer, vertex_bindings);
+		CommitVertexBuffers(m_record_shadow, vk_buffer, vertex_bindings);
 	}
 	if (mesh_emulated) {
 		RecordBindings(vk_buffer, vk::PipelineBindPoint::eGraphics, pipeline);
-		vk_buffer.bindIndexBuffer(emulated_mesh.index_buffer, emulated_mesh.index_offset,
-		                          vk::IndexType::eUint32);
+		m_record_shadow.BindIndexBuffer(vk_buffer, emulated_mesh.index_buffer,
+		                                emulated_mesh.index_offset, vk::IndexType::eUint32);
 		// MeshVertexPullData: record address, record count, out-of-range counter address.
 		const uint32_t vertex_data[] {
 		    static_cast<uint32_t>(emulated_mesh.vertex_address),
@@ -1770,12 +1783,12 @@ void RenderExecutor::ExecutePreparedDraw(uint64_t submit_id, CommandBuffer& buff
 		    static_cast<uint32_t>(emulated_mesh.out_of_range_counter >> 32u)};
 		static_assert(sizeof(vertex_data) <=
 		              ShaderRecompiler::IR::PushData::MeshEmulationDrawDwordCount * sizeof(uint32_t));
-		vk_buffer.pushConstants(pipeline.pipeline_layout, pipeline.push_constant_stages, 0,
-		                        sizeof(vertex_data), vertex_data);
+		m_record_shadow.PushConstants(vk_buffer, pipeline.pipeline_layout,
+		                              pipeline.push_constant_stages, sizeof(vertex_data), vertex_data);
 	} else {
 		RecordBindings(vk_buffer, vk::PipelineBindPoint::eGraphics, pipeline);
 		if (!mesh_active) {
-			CommitIndexBuffer(vk_buffer, index_binding);
+			CommitIndexBuffer(m_record_shadow, vk_buffer, index_binding);
 		}
 		const auto draw_dwords = ShaderRecompiler::IR::PushData::GraphicsDrawDwords(
 		    mesh_active, state.ps_input_info.object_primitive_id);
@@ -1785,8 +1798,9 @@ void RenderExecutor::ExecutePreparedDraw(uint64_t submit_id, CommandBuffer& buff
 				draw_data    = {};
 				draw_data[0] = buffer.GetUserConfig().GetObjectId();
 			}
-			vk_buffer.pushConstants(pipeline.pipeline_layout, pipeline.push_constant_stages, 0,
-			                        draw_dwords * sizeof(uint32_t), draw_data.data());
+			m_record_shadow.PushConstants(vk_buffer, pipeline.pipeline_layout,
+			                              pipeline.push_constant_stages,
+			                              draw_dwords * sizeof(uint32_t), draw_data.data());
 		}
 	}
 
@@ -1796,7 +1810,7 @@ void RenderExecutor::ExecutePreparedDraw(uint64_t submit_id, CommandBuffer& buff
 	dynamic_state.SetAttachmentFeedbackLoopAspects(feedback_aspects);
 	dynamic_state.Commit(m_context.GetGraphics(), vk_buffer);
 
-	vk_buffer.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline.pipeline);
+	m_record_shadow.BindGraphicsPipeline(vk_buffer, pipeline.pipeline);
 	if (!draw.IsIndexed()) {
 		SetDrawDebugPhase(buffer, submit_id, draw, 0x500u);
 	}

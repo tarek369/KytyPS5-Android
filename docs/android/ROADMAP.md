@@ -40,6 +40,24 @@ saying which so work isn't duplicated.
    x86 programs under Box64/FEX/Winlator was considered and rejected: every system library would run translated,
    where ours run native ARM64, and the 39-bit address limit still applies.
 
+## int22 (Jetsku/KytyPS5) front-end review, 2026-11-28
+
+Read against our code (the fork is 315 commits ahead of an older upstream; a wholesale port is not realistic):
+
+- **Ported behind a switch:** record-state shadows (`KYTY_STATE_SHADOW`, default off) and per-phase draw
+  timers (`draw:` in `[perf-wait]`). Measure first: `shadow:` shows how many pipeline, push-constant and
+  vertex/index calls are redundant, `desc:` how many draws use push descriptors and how many writes they carry.
+- **Not worth it here:** descriptor-set reuse (int22's own audit found no hit: every draw uploads a new SRT
+  range), queued/coalesced submit (already ruled out), recorder/sequencer split (we already have front/record
+  threads; Vulkan record is a few ms per frame), `drawPrep/` as a whole (tied to their sequencer; our walk jobs
+  already carry a read-set and generation that `StillValid` checks).
+- **Candidates, in order:** (1) binding plan on walk workers for the pure parts of `PrepareBindings`; the
+  impure parts (image, view and buffer cache lookups) still have to stay ordered on the record thread, and
+  `TextureDescMemo` already covers the descriptor translation, so only misses gain; (2) partial push
+  descriptors (push only the per-draw buffers): Turnip copies the whole push set per push, so expect little;
+  (3) a view memo in `RebindImages` (skip `FindTexture` while the resolve cache vouches); (4) a third
+  pipeline stage that only issues Vulkan calls (int22's recorder), worth about the `d_emit` time.
+
 ## Known problems
 
 - Astro Bot: blocky edges in Performance mode (half-rate RT edges); a sky stripe with the `kyty-a830 v4` driver

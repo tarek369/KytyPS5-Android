@@ -11,6 +11,7 @@
 #include "graphics/host_gpu/renderer/pipeline/descriptors.h"
 #include "graphics/host_gpu/renderer/pipeline/pipelineCache.h"
 #include "graphics/host_gpu/renderer/passEnd.h"
+#include "graphics/host_gpu/renderer/recordShadow.h"
 #include "graphics/host_gpu/renderer/renderTarget.h"
 #include "graphics/host_gpu/vulkanCommon.h"
 
@@ -405,6 +406,8 @@ private:
 	std::vector<vk::DescriptorImageInfo>  m_descriptor_images;
 	std::vector<vk::WriteDescriptorSet>   m_descriptor_writes;
 	std::array<vk::DescriptorBufferInfo, 2> m_address_buffers {};
+	// KYTY_STATE_SHADOW: state the draw path already recorded into the open pass.
+	RecordShadow                          m_record_shadow;
 	ShaderRecompiler::IR::PushData        m_pending_push_data {};
 	vk::ShaderStageFlags                  m_pending_push_stages {};
 	bool                                  m_pending_push = false;

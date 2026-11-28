@@ -664,6 +664,9 @@ target_link_libraries(color_target_memo_tests Vulkan::Headers fmt::fmt common)
 target_include_directories(color_target_memo_tests PRIVATE ${inc_headers})
 target_include_directories(dispatch_split_tests PRIVATE ${inc_headers})
 
+add_executable(record_shadow_tests EXCLUDE_FROM_ALL "${KYTY_TESTS_DIR}/RecordShadowTests.cpp")
+target_include_directories(record_shadow_tests PRIVATE ${inc_headers})
+
 add_executable(pipeline_probe_tests EXCLUDE_FROM_ALL "${KYTY_TESTS_DIR}/PipelineProbeTests.cpp")
 target_include_directories(pipeline_probe_tests PRIVATE ${inc_headers})
 
