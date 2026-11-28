@@ -1,6 +1,6 @@
 # KytyPS5 Android: roadmap / what's next
 
-_Last updated: 2026-10-23._ Items are ordered by expected gain per effort. Anyone can pick one up; open an issue
+_Last updated: 2026-11-28._ Items are ordered by expected gain per effort. Anyone can pick one up; open an issue
 saying which so work isn't duplicated.
 
 ## Done recently
@@ -10,9 +10,9 @@ saying which so work isn't duplicated.
 
 ## Next
 
-1. **Walk-worker memory lock.** The SRT walk workers spend about 10% of their time in futex calls inside
-   `WorkerWalk::Read`, on the backing store's `std::shared_mutex` in `memoryAddressSpace.inc`. A read-mostly
-   lock, or lock-free reads, is the next front-end win.
+1. **Walk-worker memory lock: ported, measuring.** Upstream's lock-free backing page table (1b59ee62 and its
+   series) is on `tarek369/crinoid`; the A/B on the tablet is next. Before starting any item here, check
+   `git log upstream/main -- <files>` and the weekly "Upstream watch" issue: upstream may already have it.
 2. **Performance mode toggle in the in-game menu.** Switch presets without going back to the launcher.
    Small and self-contained (Kotlin, `android/app/.../presets`).
 3. **Zero-copy guest memory → Vulkan (Commandos / UE5).** UE5 spends its frame copying large guest buffers.
@@ -20,7 +20,6 @@ saying which so work isn't duplicated.
      either a Turnip patch or an import path via AHardwareBuffer/dma-buf.
    - Estimate 1.5–2 weeks. Without it UE5 games stay unplayable.
 4. **Upstream round 2.** These upstream KytyPS5 commits conflict with our front-end, caches and shader changes and need porting:
-   - **a358b847:** the flip-wait stall moves into the command processor.
    - **b5405794 and 4059179e:** colour-clear selection on the GPU and proven compute fills, which cut GPU→CPU readbacks.
    - **More shader work:** the remaining DPP/ALU instruction cuts and the DPP crash fix 9dcff95e.
    - **Later:** the bindless image-heap series and the shader "Profile" refactor.

@@ -1,6 +1,6 @@
 # KytyPS5 Android: status
 
-_Last updated: 2026-10-23 · branch `android-boot-wip` (default)_
+_Last updated: 2026-11-28 · branch `android-boot-wip` (default); newest work on `tarek369/crinoid`_
 
 This is an Android (ARM64) port of KytyPS5, maintained as its own project in this repository. It runs PS5
 games on an Android tablet. The x86-64 guest code runs on an embedded FEXCore JIT, and the guest GPU work is
@@ -87,6 +87,23 @@ Presets can carry env knobs (`KYTY_*` only), `--render-scale` and a `--game-patc
   - about 50 shader correctness and instruction-count fixes.
   
   The rest needs porting onto our multi-threaded GPU front-end (see ROADMAP).
+- **Upstream sync round 2 (2026-11-27, branch `tarek369/crinoid`, being measured on the tablet):**
+  - Guest memory: backing reads go through a lock-free page table (upstream 1b59ee62 and its series),
+    so the SRT walk workers no longer wait on the backing-store lock. The table covers the whole 39-bit
+    host VA on ARM64 so folded UE5 addresses fit.
+  - Memory tracker: dirty bits are read without the region lock, read-only binds over clean pages skip
+    it, and the tracking spin lock waits on reads (TTAS).
+  - Open upstream PRs ported early: #2463 (flat and per-vertex parameters as integer varyings, for
+    Astro Bot; the emulated mesh path writes them as integers too), #2575 (image view usage masking),
+    #2551's eviction ordering fixes, #2532 (`v_cmpx_nge_f16`).
+- **Launcher redesign (2026-11-27):**
+  - Library home with a hero panel and game cards; a tabbed settings screen (Graphics, GPU driver,
+    Controls & HUD, Storage & diagnostics, About) with a description under every option, also used for
+    per-game settings. Gamepad focus is visible everywhere.
+  - Custom drivers are checked on import (meta.json, arm64 ELF shared object, page alignment against
+    the device page size, no glibc or Windows builds, minimum API, size).
+  - A driver that crashes two launches in a row reverts to the system driver, with a dialog.
+  - Debug switches (KEY=VALUE environment for the next start) and a log export through the share sheet.
 
 ## Where the time goes now
 
