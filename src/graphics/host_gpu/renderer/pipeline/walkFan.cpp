@@ -33,14 +33,6 @@ IR::ResourcePlan::Scratch& ThreadScratch() {
 
 } // namespace
 
-bool SortedReadsEnabled() {
-	static const bool on = [] {
-		const char* v = std::getenv("KYTY_FAN_SORTED");
-		return v != nullptr && std::strcmp(v, "1") == 0;
-	}();
-	return on;
-}
-
 void SetContext(const WalkContext* context) {
 	g_context.store(context, std::memory_order_release);
 }
@@ -65,7 +57,6 @@ void WalkJob::Run(const WalkContext& context) {
 	}
 	view_generation = walk.Generation();
 	reads           = walk.TakeReads();
-	if (SortedReadsEnabled()) reads.Normalize();
 	walk_ns         = NowNs() - start;
 	Finish();
 }
