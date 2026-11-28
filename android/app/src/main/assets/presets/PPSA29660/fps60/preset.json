@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 2,
+  "id": "fps60",
+  "name": "GTA VI: 60 fps unlock and real-time speed",
+  "description": "Raises the game's 30 fps target to 60 and lowers the frame-time floor so game time follows real time instead of running fast. Useful once the game runs; the speed fix may also help when the emulator is below 30 fps. Untested on KytyPS5 Android; for v01.002.001 only (patterns skip other versions). Patch sites researched by HSgod (ps5-fpsunlocker-gta6).",
+  "launch": {
+    "gamePatch": "gta6_fps60.json"
+  }
+}

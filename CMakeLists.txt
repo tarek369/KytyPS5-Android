@@ -680,7 +680,8 @@ add_executable(game_patch_tests EXCLUDE_FROM_ALL
 target_link_libraries(game_patch_tests nlohmann_json::nlohmann_json)
 target_include_directories(game_patch_tests PRIVATE ${inc_headers})
 target_compile_definitions(game_patch_tests PRIVATE
-	KYTY_ASTRO_PRESETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/android/app/src/main/assets/presets/PPSA21567")
+	KYTY_ASTRO_PRESETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/android/app/src/main/assets/presets/PPSA21567"
+	KYTY_PRESETS_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/android/app/src/main/assets/presets")
 
 add_executable(fan_auto_policy_tests EXCLUDE_FROM_ALL "${KYTY_TESTS_DIR}/FanAutoPolicyTests.cpp")
 target_include_directories(fan_auto_policy_tests PRIVATE ${inc_headers})

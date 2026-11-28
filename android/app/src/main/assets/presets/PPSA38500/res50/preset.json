@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 2,
+  "id": "res50",
+  "name": "GTA VI: render at 50% (1080p)",
+  "description": "Renders the 3D scene at 50% of the output size (1920x1080 on the 3840x2160 output), about a quarter of the pixels, then upscales: much cheaper, softer image. Untested on KytyPS5 Android; for v01.002.001 only (patterns skip other versions). Patch sites researched by HSgod (ps5-fpsunlocker-gta6).",
+  "launch": {
+    "gamePatch": "gta6_res50.json"
+  }
+}

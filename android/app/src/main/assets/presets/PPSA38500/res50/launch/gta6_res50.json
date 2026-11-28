@@ -1,0 +1,19 @@
+{
+ "id": "PPSA38500",
+ "version": "*",
+ "process": "eboot.bin",
+ "name": "GTA VI res50 (byte-pattern patches). Patch sites researched by HSgod (ps5-fpsunlocker-gta6).",
+ "mods": [
+  {
+   "name": "Internal render resolution 50% of output (1920x1080 on a 3840x2160 output)",
+   "enabled": true,
+   "memory": [
+    {
+     "pattern": "F8284D904C89F78B8010FFFFFFE957FFFFFFCCCCCCCCCCCCCCCCCCCCCCCCCCCCC4E2791805230C9903C5F8138790000000C3CCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+     "patch": "B80000003F898790000000898794000000C3",
+     "offset": 32
+    }
+   ]
+  }
+ ]
+}

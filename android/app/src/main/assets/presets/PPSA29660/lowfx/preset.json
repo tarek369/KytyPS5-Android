@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 2,
+  "id": "lowfx",
+  "name": "GTA VI: low effects (shadows, reflections, volumetrics, LOD, no motion blur)",
+  "description": "Lower shadow maps and soft-shadow filter, ray-traced shadows off, half-size reflections, low volumetrics, 75% LOD draw distance, low BVH quality and motion blur off. Keeps the game's own resolution. Untested on KytyPS5 Android; for v01.002.001 only (patterns skip other versions). Patch sites researched by HSgod (ps5-fpsunlocker-gta6).",
+  "launch": {
+    "gamePatch": "gta6_lowfx.json"
+  }
+}
