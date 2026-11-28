@@ -1068,6 +1068,7 @@ public:
 		if (!frame) {
 			return false;
 		}
+		const bool first_audio_frame = !current_audio;
 		if (current_audio) {
 			audio_buffers.Push(std::move(current_audio->buffer));
 		}
@@ -1080,9 +1081,14 @@ public:
 		out->details.audio.size          = current_audio->info.details.audio.size;
 		std::memcpy(out->details.audio.language_code,
 		            current_audio->info.details.audio.language_code, 4);
-		start_time_ms = current_audio->info.time_stamp + current_audio->timestamp_offset;
-		clock_start   = std::chrono::steady_clock::now();
-		paused_extra  = {};
+		// The first decoded audio frame anchors a newly started/seeked stream. Do not
+		// reset the shared A/V clock for every audio callback: doing so makes video
+		// timing follow audio-buffer delivery jitter and desynchronizes cinematics.
+		if (first_audio_frame) {
+			start_time_ms = current_audio->info.time_stamp + current_audio->timestamp_offset;
+			clock_start   = std::chrono::steady_clock::now();
+			paused_extra  = {};
+		}
 		RecordLoopBoundary(*current_audio);
 		return true;
 	}
