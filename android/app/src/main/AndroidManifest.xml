@@ -34,6 +34,7 @@
             android:name=".GameActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|uiMode|layoutDirection|fontScale"
             android:exported="false"
+            android:process=":game"
             android:theme="@style/Theme.KytyPS5.Game"
             android:screenOrientation="sensorLandscape"
             android:launchMode="singleTop"

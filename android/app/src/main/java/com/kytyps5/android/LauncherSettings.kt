@@ -6,8 +6,16 @@ import com.kytyps5.android.settings.options.OptionValues
 
 /** Launcher preferences persisted in SharedPreferences. Reads fall back to defaults on any failure. */
 class LauncherSettings(context: Context) {
-    private val prefs = context.applicationContext
-        .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+
+    /**
+     * The game runs in its own process (":game"), so the launcher and the game both read and write this
+     * file. MODE_MULTI_PROCESS makes every getSharedPreferences call re-read the file when the other
+     * process changed it, hence no cached instance: a value changed in the game shows when the launcher resumes.
+     */
+    @Suppress("DEPRECATION")
+    private val prefs: android.content.SharedPreferences
+        get() = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE or Context.MODE_MULTI_PROCESS)
 
     var gamesRoot: String
         get() = prefs.getString(KEY_GAMES_ROOT, DEFAULT_GAMES_ROOT) ?: DEFAULT_GAMES_ROOT
