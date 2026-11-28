@@ -67,6 +67,11 @@ Then rebuild `_Build/android/fex/build`.
 | `KYTY_SRT_MEMO` | `auto` | SRT materialization memo while fan-out is off |
 | `KYTY_PIPE_SPIN` | `60` µs | Spin before sleeping in the GPU front/record/walk handoffs; `0` off |
 | `KYTY_CPU_PLACE` | split (`8`) | Prime cores for the GPU front + record threads while pipelined; `0` off |
+| `KYTY_UPSCALER` | bilinear blit | `fsr1`, `gsr`, `bilinear`, `nearest`: scaler used when the game output size differs from the screen (also `--render-scale`) |
+| `KYTY_SHARPEN` | `0` (off) | RCAS sharpening strength, `0`..`1` |
+| `KYTY_AA` | `off` | `smaa`: SMAA 1x on the frame at render resolution |
+| `KYTY_POSTFX` | `off` | One post-fx name (`sharpen bloom blur crt scanlines vignette chroma grain grade filmic levels split deband denoise cartoon cel lens pixelate mono`), or a `;` chain with optional `name:p0,p1` parameters |
+| `KYTY_FRAMEGEN` | `0` | Frame generation: not available yet, logs and is ignored |
 | `KYTY_CS_PACK` | on (Turnip) | Pack two small workgroups per host workgroup |
 | `KYTY_GAME_SPEED` | off | Astro Bot real-time step: the loader finds the frame-rate block by its values and every presented frame writes the measured rate (clamped 20..120) there, with the cloth clamp. Auto-on in the Astro game-patch presets; log line `real-time step on @0x...` |
 | `KYTY_TITLE_WORKAROUNDS` | off | Per-title workaround lines |

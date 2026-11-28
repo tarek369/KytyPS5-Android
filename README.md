@@ -117,6 +117,11 @@ so in the pull request and describe how you tested.
 - [AstroHybrid](https://github.com/imnotsharingmyname/pcportastrobot) by imnotsharingmyname: the Astro Bot
   game patches (faster lighting, fixed 1080p, crash guards, cloth clamp), real-time game speed and several
   renderer fixes in our Astro Bot preset are ported from it.
+- [CapyPS5](https://github.com/Ghael-V/CapyPS5) (GPL-2.0): the presentation image features (FSR 1 and Snapdragon
+  GSR upscalers, RCAS sharpening, SMAA, the post-fx chain) are ported from it. Shaders: AMD FidelityFX FSR 1
+  (MIT, [`LICENSES/FidelityFX-FSR-MIT.txt`](LICENSES/FidelityFX-FSR-MIT.txt)), Qualcomm Snapdragon GSR 1
+  (BSD-3-Clause, [`LICENSES/Snapdragon-GSR-BSD-3-Clause.txt`](LICENSES/Snapdragon-GSR-BSD-3-Clause.txt)) and
+  SMAA (MIT, [`LICENSES/SMAA-MIT.txt`](LICENSES/SMAA-MIT.txt)).
 
 ## License
 

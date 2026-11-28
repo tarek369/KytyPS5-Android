@@ -355,6 +355,43 @@ add_gpu_blit_shader(gpu_clock_probe gpu_clock_probe.comp)
 add_gpu_blit_shader(gpu_ftz_probe gpu_ftz_probe.comp)
 list(APPEND kyty_emulator_src ${gpu_blit_shader_headers})
 
+# Presentation post-processing (PostProcessor): FSR 1 / Snapdragon GSR upscalers, RCAS sharpening,
+# SMAA and the post-fx chain. Fullscreen fragment passes drawn with gpu_blit_fs_triangle.vert.
+set(post_process_generated_dir "${PROJECT_BINARY_DIR}/post_process_shaders")
+file(GLOB post_process_shader_includes CONFIGURE_DEPENDS "${gpu_tiler_shader_dir}/pp_*.glsl")
+list(APPEND post_process_shader_includes
+	"${KYTY_THIRD_PARTY_DIR}/fidelityfx-fsr/ffx_a.h"
+	"${KYTY_THIRD_PARTY_DIR}/fidelityfx-fsr/ffx_fsr1.h"
+	"${KYTY_THIRD_PARTY_DIR}/smaa/SMAA.hlsl"
+)
+# kyty_post_process_shader(<symbol stem> <source> [glslang options...])
+macro(kyty_post_process_shader shader_name shader_source)
+	set(shader_spv "${post_process_generated_dir}/${shader_name}.spv")
+	set(shader_header "${post_process_generated_dir}/${shader_name}_spv.h")
+	string(TOUPPER "${shader_name}_SPV" shader_symbol)
+	add_custom_command(
+		OUTPUT "${shader_header}"
+		COMMAND ${CMAKE_COMMAND} -E make_directory "${post_process_generated_dir}"
+		COMMAND "${KYTY_GLSLANG_VALIDATOR}" -V --target-env vulkan1.3 -Os ${ARGN}
+		        "-I${gpu_tiler_shader_dir}" "-I${KYTY_THIRD_PARTY_DIR}/fidelityfx-fsr"
+		        "-I${KYTY_THIRD_PARTY_DIR}/smaa" -o "${shader_spv}" "${shader_source}"
+		COMMAND ${CMAKE_COMMAND} -DINPUT=${shader_spv} -DOUTPUT=${shader_header}
+		        -DSYMBOL=${shader_symbol} -P "${KYTY_SOURCE_DIR}/embed_spirv.cmake"
+		DEPENDS "${shader_source}" ${post_process_shader_includes}
+		VERBATIM
+	)
+	list(APPEND post_process_shader_headers "${shader_header}")
+endmacro()
+foreach(shader_name IN ITEMS fsr_easu fsr_rcas smaa_edges smaa_weights smaa_blend)
+	kyty_post_process_shader(pp_${shader_name} "${gpu_tiler_shader_dir}/pp_${shader_name}.frag")
+endforeach()
+kyty_post_process_shader(pp_sgsr1 "${KYTY_THIRD_PARTY_DIR}/snapdragon-gsr/sgsr1_capy.frag")
+foreach(shader_name IN ITEMS sharpen bloom blur crt scanlines vignette chroma grain grade filmic
+                              levels split deband denoise cartoon cel lens pixelate mono)
+	kyty_post_process_shader(pp_fx_${shader_name} "${gpu_tiler_shader_dir}/pp_fx_${shader_name}.frag")
+endforeach()
+list(APPEND kyty_emulator_src ${post_process_shader_headers})
+
 list(APPEND kyty_emulator_src
 	"${KYTY_SOURCE_DIR}/emulator.h"
 	"${KYTY_SOURCE_DIR}/emulator.cpp"
@@ -397,6 +434,7 @@ set(inc_headers
 	${KYTY_THIRD_PARTY_DIR}/SPIRV-Headers/include
 	${KYTY_THIRD_PARTY_DIR}/fmt/include
 	${KYTY_THIRD_PARTY_DIR}/xxhash
+	${KYTY_THIRD_PARTY_DIR}/smaa
 	${KYTY_THIRD_PARTY_DIR}/cpuinfo/include
 	${KYTY_THIRD_PARTY_DIR}/renderdoc
 	${KYTY_THIRD_PARTY_DIR}/stb
@@ -463,6 +501,12 @@ target_include_directories(page_manager_tests PRIVATE ${inc_headers})
 add_executable(perf_waits_tests EXCLUDE_FROM_ALL "${KYTY_TESTS_DIR}/PerfWaitsTests.cpp")
 target_link_libraries(perf_waits_tests common)
 target_include_directories(perf_waits_tests PRIVATE ${inc_headers})
+
+add_executable(present_fx_config_tests EXCLUDE_FROM_ALL
+	"${KYTY_TESTS_DIR}/PresentFxConfigTests.cpp"
+	"${KYTY_SOURCE_DIR}/graphics/presentation/presentFxConfig.cpp"
+)
+target_include_directories(present_fx_config_tests PRIVATE ${inc_headers})
 
 add_executable(archive_file_tests EXCLUDE_FROM_ALL
 	"${KYTY_TESTS_DIR}/ArchiveFileTests.cpp"
@@ -871,6 +915,7 @@ if(BUILD_TESTING)
 	add_test(NAME surface_lifecycle COMMAND $<TARGET_FILE:surface_lifecycle_tests>)
 	add_test(NAME page_manager COMMAND $<TARGET_FILE:page_manager_tests>)
 	add_test(NAME perf_waits COMMAND $<TARGET_FILE:perf_waits_tests>)
+	add_test(NAME present_fx_config COMMAND $<TARGET_FILE:present_fx_config_tests>)
 	add_test(NAME archive_file COMMAND $<TARGET_FILE:archive_file_tests>)
 	add_test(NAME exfat_image COMMAND $<TARGET_FILE:exfat_image_tests>)
 	add_test(NAME trophy_system COMMAND $<TARGET_FILE:trophy_system_tests>)

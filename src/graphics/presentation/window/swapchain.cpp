@@ -12,6 +12,8 @@
 #include "graphics/host_gpu/renderer/render.h"
 #include "graphics/host_gpu/renderer/renderContext.h"
 #include "graphics/host_gpu/vulkanCommon.h"
+#include "graphics/presentation/postProcess.h"
+#include "graphics/presentation/presentFxConfig.h"
 #include "graphics/presentation/presenter.h"
 #include "graphics/presentation/systemOverlay.h"
 #include "graphics/presentation/videoOut.h"
@@ -21,6 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstdlib>
 #include <limits>
 #include <memory>
 #include <vector>
@@ -281,8 +284,12 @@ public:
 	[[nodiscard]] Status OnSuboptimal(const char* call);
 	[[nodiscard]] Status AcquireNextImage(CommandScheduler& scheduler);
 	[[nodiscard]] bool   PrepareSystemOverlay();
+	// `blit_source`, when not null, is the post-processed image (in TransferSrcOptimal) blitted
+	// to the swapchain instead of `source`.
 	void     RecordPresentCommands(CommandBuffer& command, Presenter::Frame* source,
-	                               const Presenter::Layer& overlay, bool draw_system_overlay);
+	                               const Presenter::Layer& overlay, bool draw_system_overlay,
+	                               VulkanImage* blit_source = nullptr,
+	                               vk::Filter blit_filter = vk::Filter::eLinear);
 	uint64_t Submit(CommandScheduler& scheduler);
 	[[nodiscard]] Status Present();
 
@@ -290,6 +297,7 @@ public:
 		return static_cast<uint32_t>(m_images.size());
 	}
 	[[nodiscard]] vk::Format Format() const noexcept { return m_format; }
+	[[nodiscard]] vk::Extent2D Extent() const noexcept { return m_extent; }
 	[[nodiscard]] bool IsHdrSupported() const noexcept { return m_hdr_supported.load(); }
 	bool SetHdr(bool hdr) {
 		const bool changed = m_hdr_active != (hdr && IsHdrSupported());
@@ -333,6 +341,55 @@ struct Presenter::Impl {
 		EXIT_IF(owner.render_context == nullptr);
 		EXIT_IF(!swapchain.Create());
 		frames.Initialize(swapchain.ImageCount(), swapchain.Format());
+		ReadPresentFxSettings();
+	}
+
+	// KYTY_UPSCALER / KYTY_SHARPEN / KYTY_AA / KYTY_POSTFX / KYTY_FRAMEGEN, read once at startup.
+	void ReadPresentFxSettings() {
+		auto parsed = ParsePresentFxEnv([](const char* name) { return std::getenv(name); });
+		for (const auto& warning: parsed.warnings) {
+			LOGF("Present fx: %s\n", warning.c_str());
+		}
+		fx = std::move(parsed.settings);
+		LOGF("Present fx: %s\n", DescribePresentFx(fx).c_str());
+		if (fx.shadow_scale > 0.0f) {
+			LOGF("Present fx: KYTY_SHADOW_SCALE=%.2f is not available in this build; ignored\n",
+			     static_cast<double>(fx.shadow_scale));
+		}
+		if (fx.early_depth >= 0) {
+			LOGF("Present fx: KYTY_EARLY_DEPTH=%d is not available in this build; ignored\n",
+			     fx.early_depth);
+		}
+		if (fx.frame_gen) {
+			LOGF("Present fx: KYTY_FRAMEGEN=1 requested, frame generation is not available in this "
+			     "build; ignored\n");
+		}
+	}
+
+	// The post-processor for this frame, or null: nothing requested, no support, or a frame it
+	// cannot work on (blank, HDR or not 8-bit).
+	[[nodiscard]] PostProcessor* PostFor(const Frame* frame) {
+		if (!fx.NeedsPostProcessor() || post_unsupported || frame == nullptr || frame->blank ||
+		    frame->hdr) {
+			return nullptr;
+		}
+		const auto format = frame->image.format;
+		if (format != vk::Format::eR8G8B8A8Unorm && format != vk::Format::eB8G8R8A8Unorm) {
+			return nullptr;
+		}
+		if (post == nullptr) {
+			post = std::make_unique<PostProcessor>(window.graphic_ctx);
+			if (!post->Supported()) {
+				LOGF("Present fx: post-processing is not supported by this GPU; using the "
+				     "default presentation\n");
+				post.reset();
+				post_unsupported = true;
+				return nullptr;
+			}
+			post->SetQuality({fx.upscaler, fx.sharpen, fx.aa});
+			post->SetEffects(fx.effects);
+		}
+		return post.get();
 	}
 
 	[[nodiscard]] bool RecoverSwapchain(Swapchain::Status status) {
@@ -393,6 +450,10 @@ struct Presenter::Impl {
 	Common::Mutex         present_mutex;
 	std::array<Layer, 2>  layers {};
 	std::atomic<uint64_t> presented_overlay_revision {0};
+	PresentFxSettings               fx;
+	std::unique_ptr<PostProcessor>  post;
+	bool                            post_unsupported = false;
+	uint64_t                        guest_serial     = 0; // changes with every submitted frame
 };
 
 vk::SurfaceFormatKHR Swapchain::SelectFormat() {
@@ -858,12 +919,13 @@ void Swapchain::DrawOverlay(vk::CommandBuffer command, const Presenter::Layer& l
 }
 
 void Swapchain::RecordPresentCommands(CommandBuffer& command, Presenter::Frame* source,
-                                      const Presenter::Layer& overlay, bool draw_system_overlay) {
+                                      const Presenter::Layer& overlay, bool draw_system_overlay,
+                                      VulkanImage* blit_source, vk::Filter blit_filter) {
 	EXIT_IF(m_image_index >= m_images.size());
 	auto       vk_command      = command.Handle();
 	const bool draw_overlay    = overlay.frame != nullptr;
 	const bool draw_attachment = draw_overlay || draw_system_overlay;
-	if (source != nullptr) {
+	if (source != nullptr && blit_source == nullptr) {
 		source->Transit(vk_command, vk::ImageLayout::eTransferSrcOptimal,
 		                vk::AccessFlagBits2::eTransferRead);
 	}
@@ -891,13 +953,14 @@ void Swapchain::RecordPresentCommands(CommandBuffer& command, Presenter::Frame* 
 	                           nullptr, 0, nullptr, 1, &to_transfer);
 
 	if (source != nullptr) {
+		const VulkanImage& blit = blit_source != nullptr ? *blit_source : source->image;
 		vk::ImageBlit region {};
 		region.srcSubresource.aspectMask     = vk::ImageAspectFlagBits::eColor;
 		region.srcSubresource.mipLevel       = 0;
 		region.srcSubresource.baseArrayLayer = 0;
 		region.srcSubresource.layerCount     = 1;
-		region.srcOffsets[1].x               = static_cast<int>(source->image.extent.width);
-		region.srcOffsets[1].y               = static_cast<int>(source->image.extent.height);
+		region.srcOffsets[1].x               = static_cast<int>(blit.extent.width);
+		region.srcOffsets[1].y               = static_cast<int>(blit.extent.height);
 		region.srcOffsets[1].z               = 1;
 		region.dstSubresource.aspectMask     = vk::ImageAspectFlagBits::eColor;
 		region.dstSubresource.mipLevel       = 0;
@@ -906,9 +969,9 @@ void Swapchain::RecordPresentCommands(CommandBuffer& command, Presenter::Frame* 
 		region.dstOffsets[1].x               = static_cast<int>(m_extent.width);
 		region.dstOffsets[1].y               = static_cast<int>(m_extent.height);
 		region.dstOffsets[1].z               = 1;
-		vk_command.blitImage(source->image.image, vk::ImageLayout::eTransferSrcOptimal,
+		vk_command.blitImage(blit.image, vk::ImageLayout::eTransferSrcOptimal,
 		                     m_images[m_image_index], vk::ImageLayout::eTransferDstOptimal, 1,
-		                     &region, vk::Filter::eLinear);
+		                     &region, blit_filter);
 	} else {
 		const vk::ClearColorValue black {};
 		vk_command.clearColorImage(m_images[m_image_index], vk::ImageLayout::eTransferDstOptimal,
@@ -1096,6 +1159,7 @@ void Presenter::Present(Frame& frame) {
 
 void Presenter::Present(std::span<const Layer> layers) {
 	Common::LockGuard lock(m_impl->present_mutex);
+	m_impl->guest_serial++;
 	for (const auto& layer: layers) {
 		EXIT_IF(layer.bus < 0 || layer.bus >= static_cast<int>(m_impl->layers.size()));
 		m_impl->frames.ValidateForPresent(layer.frame);
@@ -1186,8 +1250,24 @@ void Presenter::Impl::Present() {
 		auto&      command = present_scheduler.BeginCommand();
 		const bool draw_system_overlay =
 		    overlay_visual.active && swapchain.PrepareSystemOverlay();
-		swapchain.RecordPresentCommands(command, layers[0].frame, layers[1],
-		                                draw_system_overlay);
+		Frame*       main_frame_ptr = layers[0].frame;
+		VulkanImage* post_source    = nullptr;
+		if (auto* processor = PostFor(main_frame_ptr); processor != nullptr) {
+			post_source = &main_frame_ptr->image;
+			if (fx.QualityActive()) {
+				post_source = &processor->Enhance(command.Handle(), *post_source,
+				                                  swapchain.Extent(), guest_serial);
+			}
+			if (processor->HasEffects()) {
+				post_source = &processor->ApplyEffects(command.Handle(), *post_source,
+				                                       swapchain.Extent());
+			}
+		}
+		const auto filter = fx.upscaler == Upscaler::Nearest && !fx.NeedsPostProcessor()
+		                        ? vk::Filter::eNearest
+		                        : vk::Filter::eLinear;
+		swapchain.RecordPresentCommands(command, main_frame_ptr, layers[1], draw_system_overlay,
+		                                post_source, filter);
 		const auto tick = swapchain.Submit(present_scheduler);
 		for (const auto& layer: layers) {
 			if (layer.frame != nullptr) {
