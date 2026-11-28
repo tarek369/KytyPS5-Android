@@ -184,6 +184,9 @@ private:
 	uint64_t               m_vibration_until = 0;
 	PadTriggerEffectParam  m_trigger_effect {};
 	PadTriggerEffectStateInformation m_trigger_state {};
+	// The trigger bytes last handed to SDL for m_active_id, per trigger (0 left, 1 right).
+	std::array<std::array<uint8_t, 11>, 2> m_sent_trigger {};
+	std::array<bool, 2>                    m_sent_trigger_valid {};
 	// Setting changes share the output lock; audio only needs an atomic scale snapshot.
 	std::array<std::atomic<uint32_t>, 3> m_setting_steps {};
 };
@@ -500,6 +503,7 @@ void GameController::CheckActive() {
 	m_vibration_until    = 0;
 	m_trigger_effect     = {};
 	m_trigger_state      = {};
+	m_sent_trigger_valid = {};
 }
 
 void GameController::AddState() {
@@ -942,9 +946,32 @@ bool GameController::SendTriggerEffect(const PadTriggerEffectParam& param) {
 		return true;
 	}
 
+	// Ported from Jetsku/KytyPS5 PR #137 (GPL-2.0). Games set the same effect again and again (Astro
+	// Bot: every frame). SDL queues every DualSense output report and writes one per 10 ms, so
+	// repeats outran the writer and the queue grew for the whole session. Send only the triggers
+	// whose bytes changed; an intensity setting change alters the bytes, so it still sends.
+	const std::array<uint8_t*, 2> bytes = {effect.left_trigger, effect.right_trigger};
+	const std::array<uint8_t, 2>  bits  = {0x08, 0x04};
+	for (int i = 0; i < 2; i++) {
+		if ((effect.enable_bits & bits[i]) != 0 && m_sent_trigger_valid[i] &&
+		    std::memcmp(bytes[i], m_sent_trigger[i].data(), m_sent_trigger[i].size()) == 0) {
+			effect.enable_bits &= static_cast<uint8_t>(~bits[i]);
+			std::memset(bytes[i], 0, m_sent_trigger[i].size());
+		}
+	}
+	if (effect.enable_bits == 0) {
+		return true;
+	}
+
 	auto* pad = SDL_GetGamepadFromID(static_cast<SDL_JoystickID>(m_active_id));
-	if (pad != nullptr && SDL_GetGamepadType(pad) == SDL_GAMEPAD_TYPE_PS5) {
-		(void)SDL_SendGamepadEffect(pad, &effect, sizeof(effect));
+	if (pad != nullptr && SDL_GetGamepadType(pad) == SDL_GAMEPAD_TYPE_PS5 &&
+	    SDL_SendGamepadEffect(pad, &effect, sizeof(effect))) {
+		for (int i = 0; i < 2; i++) {
+			if ((effect.enable_bits & bits[i]) != 0) {
+				std::memcpy(m_sent_trigger[i].data(), bytes[i], m_sent_trigger[i].size());
+				m_sent_trigger_valid[i] = true;
+			}
+		}
 	}
 	return true;
 }

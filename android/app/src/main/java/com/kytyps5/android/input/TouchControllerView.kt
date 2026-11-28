@@ -234,12 +234,14 @@ class TouchControllerView(
         val touchpad = control == OverlayControl.TOUCHPAD
         // The touchpad is a rounded rectangle (16 dp radius on a 96 dp tall pad); the rest are pills.
         base(canvas, box, pressed, alpha, if (touchpad) box.height * TOUCHPAD_RADIUS else box.height / 2f)
-        label(canvas, control.label, box, pressed, alpha, dim = touchpad)
+        // The touchpad is taller than the CREATE/OPTIONS pills, so size its text from the pill height.
+        val textHeight = if (touchpad) box.height * PILL_HEIGHT_RATIO else box.height
+        label(canvas, control.label, box, pressed, alpha, dim = touchpad, textHeight = textHeight)
     }
 
-    private fun label(canvas: Canvas, value: String, box: ControlBox, pressed: Boolean, alpha: Int, dim: Boolean = false) {
+    private fun label(canvas: Canvas, value: String, box: ControlBox, pressed: Boolean, alpha: Int, dim: Boolean = false, textHeight: Float = box.height) {
         paint(text, if (pressed) PRESSED_COLOR else if (dim) TOUCHPAD_LABEL else Color.WHITE, alpha)
-        text.textSize = minOf(box.height * 0.42f, box.width * 0.9f / value.length.coerceAtLeast(2) * 1.7f)
+        text.textSize = minOf(textHeight * 0.42f, box.width * 0.9f / value.length.coerceAtLeast(2) * 1.7f)
         canvas.drawText(value, box.centerX, box.centerY - (text.ascent() + text.descent()) / 2f, text)
     }
 
@@ -286,6 +288,8 @@ class TouchControllerView(
         const val OPAQUE = 255
         const val KNOB_RATIO = 0.42f
         const val TOUCHPAD_RADIUS = 0.167f
+        /** CREATE/OPTIONS pill height over the touchpad height (see OverlayGeometry.shapeOf). */
+        const val PILL_HEIGHT_RATIO = 0.75f
         // CapyPS5's controller colours.
         val IDLE_FILL = Color.argb(0x66, 0x22, 0x2A, 0x3A)
         val PRESSED_FILL = Color.argb(0x99, 0x44, 0x66, 0xAA)
