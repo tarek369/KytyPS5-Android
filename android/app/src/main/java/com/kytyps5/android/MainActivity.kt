@@ -60,6 +60,7 @@ class MainActivity : Activity(), SettingsHost, LibraryActions, FirstRunActions {
     private lateinit var crashReports: CrashReports
     private val nav = NavStack()
     private var firstRunShown = false
+    private var crashDialog: android.app.Dialog? = null
     private lateinit var library: LibraryScreen
     private lateinit var root: FrameLayout
 
@@ -136,9 +137,11 @@ class MainActivity : Activity(), SettingsHost, LibraryActions, FirstRunActions {
 
     /** A crash of the last run is reported first; the games-folder prompt only on the very first start. */
     private fun showStartupDialogs() {
+        // The game runs in its own process, so a crash or a quit lands here through onResume, not onCreate.
+        if (crashDialog?.isShowing == true) return
         val crash = crashReports.findCrash()
         if (crash != null) {
-            CrashDialog.show(this, crashReports, crash)
+            crashDialog = CrashDialog.show(this, crashReports, crash)
             return
         }
         if (settings.firstRunDone || firstRunShown) return

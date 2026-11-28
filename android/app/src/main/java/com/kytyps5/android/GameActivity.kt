@@ -1,6 +1,7 @@
 package com.kytyps5.android
 
 import android.os.Bundle
+import android.os.Process
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -171,8 +172,12 @@ class GameActivity : SDLActivity() {
     }
 
     override fun onDestroy() {
-        if (isFinishing) RunMarker(filesDir).markCleanExit()
+        val leaving = isFinishing
+        if (leaving) RunMarker(filesDir).markCleanExit()
         super.onDestroy()
+        // The game lives in its own process: end it so the next game starts with fresh native state and
+        // the launcher (another process) is shown again.
+        if (leaving) Process.killProcess(Process.myPid())
     }
 
     override fun onResume() {
