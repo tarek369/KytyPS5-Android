@@ -20,7 +20,8 @@ interface FirstRunActions {
 object FirstRunDialog {
     fun show(activity: Activity, defaultFolder: String, hasAccess: Boolean, actions: FirstRunActions, onDone: () -> Unit): Dialog {
         val text = buildString {
-            append("KytyPS5 needs to know where your game dumps are. Pick a folder, or use ")
+            append(activity.getString(R.string.app_name))
+            append(" needs to know where your game dumps are. Pick a folder, or use ")
             append(defaultFolder)
             append(" and the app's own folder, which are scanned automatically.")
             if (!hasAccess) append("\n\nGames on shared storage also need all-files access.")

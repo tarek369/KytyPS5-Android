@@ -67,7 +67,7 @@ class CrashReports(private val context: Context) {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "application/zip"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "KytyPS5 crash report")
+            putExtra(Intent.EXTRA_SUBJECT, "Nebula crash report")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         Intent.createChooser(send, "Share crash report").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

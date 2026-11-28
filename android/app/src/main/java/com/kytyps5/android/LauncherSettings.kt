@@ -104,9 +104,12 @@ class LauncherSettings(context: Context) {
             prefs.edit().putString(KEY_EXTRA_FOLDERS, value.distinct().joinToString("\n")).apply()
         }
 
-    /** Whether the first-run games folder prompt was answered or dismissed. */
+    /**
+     * Whether the first-run games folder prompt was answered or dismissed. Users who already chose
+     * a games folder before the prompt existed count as done.
+     */
     var firstRunDone: Boolean
-        get() = prefs.getBoolean(KEY_FIRST_RUN_DONE, false)
+        get() = prefs.getBoolean(KEY_FIRST_RUN_DONE, false) || prefs.contains(KEY_GAMES_ROOT)
         set(value) {
             prefs.edit().putBoolean(KEY_FIRST_RUN_DONE, value).apply()
         }
