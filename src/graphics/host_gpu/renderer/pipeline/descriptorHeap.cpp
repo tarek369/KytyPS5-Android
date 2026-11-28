@@ -35,7 +35,11 @@ vk::DescriptorSet DescriptorHeap::Commit(vk::DescriptorSetLayout layout) {
 	KYTY_PROFILER_FUNCTION();
 	EXIT_IF(layout == nullptr);
 
-	auto& batch = m_sets[layout];
+	if (m_last_layout != layout || m_last_batch == nullptr) {
+		m_last_batch  = &m_sets[layout];
+		m_last_layout = layout;
+	}
+	auto& batch = *m_last_batch;
 	if (batch.size != 0) {
 		return batch.sets[--batch.size];
 	}
@@ -83,8 +87,12 @@ vk::DescriptorSet DescriptorHeap::Commit(vk::DescriptorSetLayout layout) {
 		CreateDescriptorPool();
 	}
 
+	m_last_batch  = nullptr;
+	m_last_layout = nullptr;
 	m_sets.clear();
 	auto& fresh_batch       = m_sets[layout];
+	m_last_batch            = &fresh_batch;
+	m_last_layout           = layout;
 	allocate.descriptorPool = m_current_pool;
 	EXIT_IF(!fill(fresh_batch));
 	return fresh_batch.sets[--fresh_batch.size];

@@ -36,6 +36,9 @@ private:
 	vk::DescriptorPool                                  m_current_pool = nullptr;
 	std::deque<std::pair<vk::DescriptorPool, uint64_t>> m_pending_pools;
 	std::unordered_map<vk::DescriptorSetLayout, Batch>  m_sets;
+	// Node references survive unordered_map rehash; invalidate before clear.
+	vk::DescriptorSetLayout m_last_layout = nullptr;
+	Batch*                  m_last_batch  = nullptr;
 
 	friend struct DescriptorHeapTestAccess;
 };
