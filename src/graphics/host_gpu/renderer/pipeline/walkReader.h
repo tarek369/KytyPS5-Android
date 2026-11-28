@@ -57,7 +57,11 @@ struct Reads {
 	Refusal            first_refusal = Refusal::None;
 	uint32_t           refused       = 0;
 	uint32_t           reads         = 0;
+	// Set by Normalize(): `ranges` sorted by address and disjoint (journal checks then binary-search).
+	bool               sorted        = false;
 
+	// Sorts and merges `ranges` (run on the worker, off the recorder's critical path).
+	void Normalize();
 	void Note(uint64_t begin, uint64_t end);
 	void Refuse(Refusal reason);
 	[[nodiscard]] bool Refused() const { return refused != 0; }
@@ -76,7 +80,8 @@ public:
 	[[nodiscard]] uint64_t Generation() const;
 	// True when a range noted after `generation` intersects one of `reads`, or when entries after
 	// `generation` were dropped.
-	[[nodiscard]] bool WrittenSince(uint64_t generation, std::span<const Range> reads) const;
+	[[nodiscard]] bool WrittenSince(uint64_t generation, std::span<const Range> reads,
+	                                bool sorted = false) const;
 	// Drops the entries of generations up to `generation` (no live view is that old).
 	void Trim(uint64_t generation);
 	[[nodiscard]] size_t Size() const;

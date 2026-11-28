@@ -35,6 +35,11 @@ namespace Libs::Graphics::WalkFan {
 
 namespace IR = ShaderRecompiler::IR;
 
+// KYTY_FAN_SORTED (default off while measured): workers sort and merge the ranges a walk read, so
+// the recorder's pickup check binary-searches them per journal entry instead of scanning
+// entries x ranges. Same verdicts.
+[[nodiscard]] bool SortedReadsEnabled();
+
 // What workers and the recorder share (installed once by the renderer): how a worker reaches
 // guest memory (WalkReader::GuestMemory(): fold + the backing alias, never a fault) and the
 // journal of GPU writes the recorder notes (BufferCache::SetWalkJournal), used at pickup.

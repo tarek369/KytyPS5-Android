@@ -28,6 +28,21 @@ void Reads::Note(uint64_t begin, uint64_t end) {
 	ranges.push_back({begin, end});
 }
 
+void Reads::Normalize() {
+	std::sort(ranges.begin(), ranges.end(),
+	          [](const Range& a, const Range& b) { return a.begin < b.begin; });
+	size_t out = 0;
+	for (size_t i = 0; i < ranges.size(); i++) {
+		if (out != 0 && ranges[i].begin <= ranges[out - 1].end) {
+			ranges[out - 1].end = std::max(ranges[out - 1].end, ranges[i].end);
+		} else {
+			ranges[out++] = ranges[i];
+		}
+	}
+	ranges.resize(out);
+	sorted = true;
+}
+
 void Reads::Refuse(Refusal reason) {
 	if (refused++ == 0) {
 		first_refusal = reason;
@@ -59,7 +74,7 @@ uint64_t WriteJournal::Generation() const {
 	return m_generation;
 }
 
-bool WriteJournal::WrittenSince(uint64_t generation, std::span<const Range> reads) const {
+bool WriteJournal::WrittenSince(uint64_t generation, std::span<const Range> reads, bool sorted) const {
 	std::lock_guard lock(m_mutex);
 	if (generation >= m_generation) {
 		return false;
@@ -71,6 +86,10 @@ bool WriteJournal::WrittenSince(uint64_t generation, std::span<const Range> read
 	auto it = std::upper_bound(m_entries.begin(), m_entries.end(), generation,
 	                           [](uint64_t g, const Entry& entry) { return g < entry.generation; });
 	for (; it != m_entries.end(); ++it) {
+		if (sorted) {
+			if (SortedIntersects(reads, it->range.begin, it->range.end)) return true;
+			continue;
+		}
 		for (const auto& read: reads) {
 			if (read.begin < it->range.end && it->range.begin < read.end) {
 				return true;
@@ -147,7 +166,7 @@ ShaderRecompiler::IR::ScopedSrtThreadReader WorkerWalk::ThreadReader() {
 }
 
 bool StillValid(const Reads& reads, uint64_t view_generation, const WriteJournal& journal) {
-	return !reads.Refused() && !journal.WrittenSince(view_generation, reads.ranges);
+	return !reads.Refused() && !journal.WrittenSince(view_generation, reads.ranges, reads.sorted);
 }
 
 std::shared_ptr<const View> ViewPublisher::Current() const {
