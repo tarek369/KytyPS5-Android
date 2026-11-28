@@ -1263,7 +1263,10 @@ bool RenderExecutor::PrepareDrawRenderState(CommandBuffer& buffer, const DrawCal
 	state.ps_active = buffer.GetShaders().GetPs().ps_regs.data_addr != 0 &&
 	                  (color_output_mask != 0 ||
 	                   PixelShaderHasDepthOrCoverageSideEffects(shader_regs));
-	RefreshShaders(buffer, draw, color_output_mask, state);
+	{
+		const Common::PerfStats::ScopedWait shaders_timing(Common::PerfStats::Wait::StateShaders);
+		RefreshShaders(buffer, draw, color_output_mask, state);
+	}
 	if (!state.programs.ready) {
 		// --async-shaders: a program is still translating on a worker. The draw is dropped for
 		// this frame (its stage pointers are unset) and drawn once the program is installed.
@@ -1298,6 +1301,7 @@ bool RenderExecutor::PrepareDrawRenderState(CommandBuffer& buffer, const DrawCal
 	if (draw.IsIndexed()) {
 		LogDrawPhase(draw.Name(), "ResolveRenderColorTarget");
 	}
+	const Common::PerfStats::ScopedWait resolve_timing(Common::PerfStats::Wait::StateTargets);
 	for (uint32_t slot = 0; slot < RENDER_COLOR_ATTACHMENTS_MAX; slot++) {
 		if ((mrt_mask & (1u << slot)) != 0) {
 			ResolveRenderColorTarget(buffer, state.color_info[state.color_count],

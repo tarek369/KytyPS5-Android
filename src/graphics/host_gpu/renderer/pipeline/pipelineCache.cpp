@@ -720,7 +720,9 @@ struct PipelineCache::ProgramCache {
 				WalkFan::Count(WalkFan::Outcome::Reused);
 				permutation = cached.MatchPermutation<false>(push_data_cursor);
 			} else {
-				if (prewalk && TakePrewalk(cached, *prewalk, runtime)) {
+				const bool taken = prewalk && TakePrewalk(cached, *prewalk, runtime);
+				const Common::PerfStats::ScopedWait perm_timing(Common::PerfStats::Wait::StatePerm);
+				if (taken) {
 					permutation = cached.MatchPermutation<false>(push_data_cursor);
 				} else {
 					permutation = cached.FindPermutation<false>(runtime, push_data_cursor);
@@ -987,16 +989,22 @@ struct PipelineCache::ProgramCache {
 	                 const ShaderRecompiler::IR::SrtRuntime& runtime) {
 		const auto& context = *WalkFan::Context();
 		bool        taken   = false;
+		const auto  wait_stamp = Common::PerfStats::Stamp();
 		{
 			const Common::PerfStats::ScopedWait wait(Common::PerfStats::Wait::GpuFanWait);
 			taken = job.TakeOrWait(context);
 		}
+		Common::PerfStats::AddSince(taken ? Common::PerfStats::Wait::StateFanRun
+		                                  : Common::PerfStats::Wait::StateFanWait,
+		                            wait_stamp);
 		if (taken) {
 			WalkFan::CountStolen();
 		} else {
 			Common::PerfStats::AddWait(Common::PerfStats::Wait::GpuFanWorker, job.walk_ns);
 		}
+		const auto accept_stamp = Common::PerfStats::Stamp();
 		const auto outcome = WalkFan::Accept(job, context);
+		Common::PerfStats::AddSince(Common::PerfStats::Wait::StateAccept, accept_stamp);
 		WalkFan::Count(outcome);
 		if (outcome != WalkFan::Outcome::Accepted) {
 			return false;
