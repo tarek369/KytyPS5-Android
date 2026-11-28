@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <!-- Nebula icon, monochrome layer for Android 13+ themed icons. -->
-    <group android:translateX="18.012" android:translateY="21.300" android:scaleX="0.2706" android:scaleY="0.2706">
-        <path android:fillColor="#FFFFFFFF" android:pathData="M54,204 V84 a22,22 0 0 1 40,-12 L158,166 V122 h38 V182 a22,22 0 0 1 -40,12 L92,100 V204 Z"/>
-        <path android:fillColor="#FFFFFFFF" android:pathData="M177,34 L184.4,61.6 L212,69 L184.4,76.4 L177,104 L169.6,76.4 L142,69 L169.6,61.6 Z"/>
+    <!-- Nebula icon, monochrome layer for Android 13+ themed icons: the two console panels and the star. -->
+    <group android:translateX="22.627" android:translateY="22.627" android:scaleX="0.2451" android:scaleY="0.2451">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M106,40 L106,214 C94,222 78,228 60,230 C72,186 82,150 80,120 C78,84 64,52 42,26 C64,26 88,32 106,40 Z"/>
+        <path android:fillColor="#FFFFFFFF" android:pathData="M150,40 L150,214 C162,222 178,228 196,230 C184,186 174,150 176,120 C178,84 192,52 214,26 C192,26 168,32 150,40 Z"/>
+        <path android:fillColor="#FFFFFFFF" android:pathData="M128,72 L133.6,90.4 L152,96 L133.6,101.6 L128,120 L122.4,101.6 L104,96 L122.4,90.4 Z"/>
     </group>
 </vector>

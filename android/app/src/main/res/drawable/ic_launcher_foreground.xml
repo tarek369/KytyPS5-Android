@@ -2,12 +2,19 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <!-- Nebula icon foreground ("Star N"): an N whose stroke ends where a new star is born.
+    <!-- Nebula icon foreground: a console seen from the front (two white curved side panels around a dark
+         core with teal light strips) and a teal star on the core. No third-party logo or wordmark.
          Drawn on a 256 grid and scaled into the 66 dp adaptive-icon safe zone. -->
-    <group android:translateX="18.012" android:translateY="21.300" android:scaleX="0.2706" android:scaleY="0.2706">
-        <path android:pathData="M177,69m-46,0a46,46 0,1 1,92 0a46,46 0,1 1,-92 0"><aapt:attr name="android:fillColor"><gradient android:type="radial" android:centerX="177" android:centerY="69" android:gradientRadius="46">
-<item android:offset="0" android:color="#A645D8BE"/><item android:offset="1" android:color="#0045D8BE"/></gradient></aapt:attr></path>
-        <path android:fillColor="#FFF2F5FF" android:pathData="M54,204 V84 a22,22 0 0 1 40,-12 L158,166 V122 h38 V182 a22,22 0 0 1 -40,12 L92,100 V204 Z"/>
-        <path android:fillColor="#FF5FF0D4" android:pathData="M177,34 L184.4,61.6 L212,69 L184.4,76.4 L177,104 L169.6,76.4 L142,69 L169.6,61.6 Z"/>
+    <group android:translateX="22.627" android:translateY="22.627" android:scaleX="0.2451" android:scaleY="0.2451">
+        <path android:fillColor="#FF5FF0D4" android:pathData="M107,42 L111,42 L111,212 L107,212 Z"/>
+        <path android:fillColor="#FF5FF0D4" android:pathData="M145,42 L149,42 L149,212 L145,212 Z"/>
+        <path android:pathData="M106,40 L106,214 C94,222 78,228 60,230 C72,186 82,150 80,120 C78,84 64,52 42,26 C64,26 88,32 106,40 Z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="0" android:startY="26" android:endX="0" android:endY="230">
+            <item android:offset="0" android:color="#FFFFFFFF"/><item android:offset="1" android:color="#FFD9DEEA"/></gradient></aapt:attr></path>
+        <path android:pathData="M150,40 L150,214 C162,222 178,228 196,230 C184,186 174,150 176,120 C178,84 192,52 214,26 C192,26 168,32 150,40 Z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="0" android:startY="26" android:endX="0" android:endY="230">
+            <item android:offset="0" android:color="#FFFFFFFF"/><item android:offset="1" android:color="#FFD9DEEA"/></gradient></aapt:attr></path>
+        <path android:fillColor="#FF0A0E1F" android:pathData="M111,48 Q111,42 117,42 L139,42 Q145,42 145,48 L145,208 Q145,214 139,214 L117,214 Q111,214 111,208 Z"/>
+        <path android:pathData="M128,96m-38,0a38,38 0,1 1,76 0a38,38 0,1 1,-76 0"><aapt:attr name="android:fillColor"><gradient android:type="radial" android:centerX="128" android:centerY="96" android:gradientRadius="38">
+            <item android:offset="0" android:color="#CC45D8BE"/><item android:offset="1" android:color="#0045D8BE"/></gradient></aapt:attr></path>
+        <path android:fillColor="#FF5FF0D4" android:pathData="M128,72 L133.6,90.4 L152,96 L133.6,101.6 L128,120 L122.4,101.6 L104,96 L122.4,90.4 Z"/>
     </group>
 </vector>

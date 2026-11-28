@@ -2,8 +2,13 @@
 <linearGradient id="ag" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0B1024"/><stop offset="0.5" stop-color="#151B45"/><stop offset="1" stop-color="#070A16"/></linearGradient>
 <radialGradient id="av" cx="34" cy="32" r="42" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#7B5CFF" stop-opacity="0.7"/><stop offset="1" stop-color="#7B5CFF" stop-opacity="0"/></radialGradient>
 <radialGradient id="at" cx="80" cy="80" r="40" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#45D8BE" stop-opacity="0.5"/><stop offset="1" stop-color="#45D8BE" stop-opacity="0"/></radialGradient>
-<radialGradient id="as" cx="177" cy="69" r="46" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#45D8BE" stop-opacity="0.65"/><stop offset="1" stop-color="#45D8BE" stop-opacity="0"/></radialGradient>
+<linearGradient id="aw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#D9DEEA"/></linearGradient>
+<radialGradient id="as" cx="128" cy="96" r="34" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#45D8BE" stop-opacity="0.8"/><stop offset="1" stop-color="#45D8BE" stop-opacity="0"/></radialGradient>
 </defs>
 <rect width="108" height="108" fill="url(#ag)"/><rect width="108" height="108" fill="url(#av)"/><rect width="108" height="108" fill="url(#at)"/>
-<g transform="translate(18.012 21.300) scale(0.2706)"><circle cx="177" cy="69" r="46" fill="url(#as)"/>
-<path fill="#F2F5FF" d="M54,204 V84 a22,22 0 0 1 40,-12 L158,166 V122 h38 V182 a22,22 0 0 1 -40,12 L92,100 V204 Z"/><path fill="#5FF0D4" d="M177,34 L184.4,61.6 L212,69 L184.4,76.4 L177,104 L169.6,76.4 L142,69 L169.6,61.6 Z"/></g></svg>
+<g transform="translate(22.627 22.627) scale(0.2451)">
+<path fill="#5FF0D4" d="M109,42 L113,42 L113,212 L109,212 Z"/><path fill="#5FF0D4" d="M143,42 L147,42 L147,212 L143,212 Z"/>
+<path fill="url(#aw)" d="M108,40 L108,214 C96,222 80,228 62,230 C74,186 84,150 82,120 C80,84 66,52 44,26 C66,26 90,32 108,40 Z"/><path fill="url(#aw)" d="M148,40 L148,214 C160,222 176,228 194,230 C182,186 172,150 174,120 C176,84 190,52 212,26 C190,26 166,32 148,40 Z"/>
+<path fill="#0A0E1F" d="M114,48 Q114,42 120,42 L136,42 Q142,42 142,48 L142,208 Q142,214 136,214 L120,214 Q114,214 114,208 Z"/>
+<circle cx="128" cy="96" r="34" fill="url(#as)"/>
+<path fill="#5FF0D4" d="M128,76 L132.6,91.4 L148,96 L132.6,100.6 L128,116 L123.4,100.6 L108,96 L123.4,91.4 Z"/></g></svg>
