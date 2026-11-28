@@ -85,6 +85,8 @@ public:
 	// Records the barrier to the new state on `command_buffer` (always the primary buffer).
 	// Ends the open render pass unless the barrier can run ahead of it
 	// (CommandScheduler::CanHoistBarrier); `reason` is what --perf-stats counts the end as.
+	[[nodiscard]] bool IsStickyReadOnlyHit(vk::ImageLayout destination_layout,
+	                                       vk::AccessFlags2 destination_access) const;
 	void Transit(vk::ImageLayout destination_layout, vk::AccessFlags2 destination_access,
 	             std::optional<ImageSubresourceRange> range, vk::CommandBuffer command_buffer,
 	             PassEnd reason = PassEnd::Transit);

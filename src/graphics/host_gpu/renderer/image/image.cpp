@@ -1,5 +1,6 @@
 #include "graphics/host_gpu/renderer/image/image.h"
 #include "graphics/host_gpu/renderer/rpStats.h"
+#include "graphics/host_gpu/renderer/passTuning.h"
 
 #include "common/assert.h"
 #include "common/perfWaits.h"
@@ -253,11 +254,34 @@ Image::Barriers Image::GetBarriers(vk::ImageLayout                      destinat
 	return barriers;
 }
 
+// KYTY_PASS_STICKY: the image is already in the requested read-only layout with at least the
+// requested access, and that layout cannot have written it since: nothing to order, and no reason
+// to end a render pass.
+bool Image::IsStickyReadOnlyHit(vk::ImageLayout destination_layout,
+                                vk::AccessFlags2 destination_access) const {
+	const auto& state = backing.state;
+	if (!backing.subresource_states.empty() || state.layout != destination_layout) {
+		return false;
+	}
+	if (destination_layout != vk::ImageLayout::eDepthStencilReadOnlyOptimal &&
+	    destination_layout != vk::ImageLayout::eShaderReadOnlyOptimal) {
+		return false;
+	}
+	constexpr auto write_access = vk::AccessFlagBits2::eTransferWrite |
+	                              vk::AccessFlagBits2::eShaderWrite |
+	                              vk::AccessFlagBits2::eMemoryWrite;
+	return !(state.access_mask & write_access) &&
+	       (destination_access & ~state.access_mask) == vk::AccessFlags2 {};
+}
+
 void Image::Transit(vk::ImageLayout destination_layout, vk::AccessFlags2 destination_access,
                     std::optional<ImageSubresourceRange> range, vk::CommandBuffer command_buffer,
                     PassEnd reason) {
 	if (destination_layout != vk::ImageLayout::eColorAttachmentOptimal) {
 		rp_clear_pending = false; // any other use than an attachment sees the cleared contents
+	}
+	if (PassTuning::StickyReadOnly() && IsStickyReadOnlyHit(destination_layout, destination_access)) {
+		return;
 	}
 	const auto transfer_access =
 	    vk::AccessFlagBits2::eTransferRead | vk::AccessFlagBits2::eTransferWrite;
