@@ -65,6 +65,13 @@ enum class Wait : uint8_t {
 	DrawTargets,  // AcquireRenderTargets
 	DrawWrites,   // PrepareBindingWrites (descriptor and push-constant assembly, barriers)
 	DrawEmit,     // from BeginRendering to the draw call (recorded Vulkan commands)
+	// Parts of DrawState (reported as "state:"; the rest of "state" is unattributed own work).
+	StateShaders,  // RefreshShaders: program lookup + SRT walk/pickup + permutation match
+	StateFanWait,  // ...waiting for a walk job a worker had already started
+	StateFanRun,   // ...running a queued walk job on this thread (the recorder stole it)
+	StateAccept,   // ...the pickup rule (StillValid against the GPU write journal)
+	StatePerm,     // ...permutation match, and the inline walk + memo when there is no job
+	StateTargets,  // ResolveRenderColorTarget / ResolveRenderDepthTarget (resource resolution)
 	Count
 };
 
@@ -155,6 +162,16 @@ inline void AddWait(Wait kind, uint64_t ns) {
 	if (Enabled()) {
 		Detail::g_wait_ns[static_cast<size_t>(kind)].fetch_add(ns, std::memory_order_relaxed);
 		Detail::g_wait_count[static_cast<size_t>(kind)].fetch_add(1, std::memory_order_relaxed);
+	}
+}
+
+// Cheap start stamp for manual spans: 0 (no clock read) while --perf-stats is off.
+inline int64_t Stamp() {
+	return Enabled() ? Detail::MonotonicNs() : 0;
+}
+inline void AddSince(Wait kind, int64_t stamp) {
+	if (stamp != 0) {
+		AddWait(kind, static_cast<uint64_t>(Detail::MonotonicNs() - stamp));
 	}
 }
 
