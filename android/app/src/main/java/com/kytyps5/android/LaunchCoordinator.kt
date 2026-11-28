@@ -4,12 +4,14 @@ import android.app.Activity
 import android.content.Intent
 import com.kytyps5.android.diagnostics.CrashSentinel
 import com.kytyps5.android.diagnostics.DebugSwitches
+import com.kytyps5.android.presets.GamePresets
 
 /** Builds the launch intent for a game from the settings and starts [GameActivity]. */
 class LaunchCoordinator(
     private val activity: Activity,
     private val settings: LauncherSettings,
     private val drivers: GpuDriverController,
+    private val presets: GamePresets,
 ) {
     fun launch(game: GameEntry) {
         val options = LaunchOptions.resolve(
@@ -20,7 +22,7 @@ class LaunchCoordinator(
             globalRenderScale = settings.renderScale,
             globalGpuTurbo = settings.gpuTurbo,
         )
-        val driver = drivers.driverFor(game.path)
+        val driver = drivers.driverFor(game.path, presets.preferredDriverFor(game))
         armCrashSentinel(driver, game)
         val args = LaunchArgs.forGame(
             game.path, options.resolution, driver?.directory?.absolutePath, options.renderScale, options.gpuTurbo,

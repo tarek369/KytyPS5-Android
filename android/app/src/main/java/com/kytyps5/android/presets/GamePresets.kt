@@ -20,7 +20,18 @@ class GamePresets(context: Context, private val settings: LauncherSettings) {
 
     fun available(titleId: String): List<GamePreset> = catalog.forTitle(titleId)
 
-    fun isEnabled(preset: GamePreset): Boolean = preset.id in settings.enabledPresets(preset.titleId)
+    /** Ids on for [titleId]: the saved choice, or the default-on presets while none was saved. */
+    fun enabledIds(titleId: String): Set<String> =
+        PresetSelection.enabledIds(catalog.forTitle(titleId), settings.savedPresets(titleId))
+
+    fun isEnabled(preset: GamePreset): Boolean = preset.id in enabledIds(preset.titleId)
+
+    /** Imported-driver preference of the enabled presets of [game]'s title, or null. */
+    fun preferredDriverFor(game: GameEntry): String? {
+        val titleId = titleIdFor(game) ?: return null
+        val available = catalog.forTitle(titleId)
+        return PresetSelection.preferredDriver(available, PresetSelection.enabledIds(available, settings.savedPresets(titleId)))
+    }
 
     /** Stores the choice for [titleId] and brings its folders in line right away. */
     fun setEnabled(titleId: String, enabledIds: Set<String>) {
@@ -60,7 +71,7 @@ class GamePresets(context: Context, private val settings: LauncherSettings) {
             installer.reconcile(
                 titleId,
                 available,
-                settings.enabledPresets(titleId),
+                PresetSelection.enabledIds(available, settings.savedPresets(titleId)),
                 bytes = { preset, path -> catalog.fileBytes(preset, path) },
                 launchBytes = { preset, path -> catalog.launchFileBytes(preset, path) },
             ).also { report ->

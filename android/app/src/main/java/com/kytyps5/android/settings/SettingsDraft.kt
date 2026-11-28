@@ -65,7 +65,7 @@ data class SettingsDraft(
                     touchControls = game.touchControls,
                     driverId = settings.gameGpuDriverOverride(scope.game.path),
                     envText = EnvVars.format(game.envVars),
-                    presetIds = presets.titleIdFor(scope.game)?.let { settings.enabledPresets(it) }.orEmpty(),
+                    presetIds = presets.titleIdFor(scope.game)?.let { presets.enabledIds(it) }.orEmpty(),
                 )
             }
         }
@@ -96,7 +96,10 @@ data class SettingsDraft(
                     ),
                 )
                 settings.setGameGpuDriverOverride(path, driverId)
-                presets.titleIdFor(scope.game)?.let { presets.setEnabled(it, presetIds) }
+                presets.titleIdFor(scope.game)?.let { titleId ->
+                    // Untouched default-on choices stay "never configured" so they keep following the defaults.
+                    if (presetIds != presets.enabledIds(titleId)) presets.setEnabled(titleId, presetIds)
+                }
             }
         }
     }

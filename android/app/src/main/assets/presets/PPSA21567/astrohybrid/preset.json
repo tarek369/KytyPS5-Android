@@ -2,11 +2,13 @@
   "schemaVersion": 2,
   "id": "astrohybrid",
   "name": "AstroHybrid (all: stability, faster lighting, 1080p, real-time speed)",
-  "description": "Everything from the AstroHybrid project that applies on a tablet in one preset: faster lighting (non-tiled, GI off), fixed 1080p dynamic resolution, crash guards (soft assert, 8 MiB command buffers, NULL guards, Havok guard), and real-time game speed below 60 fps with a cloth clamp (KYTY_GAME_SPEED). Each patch is found by byte pattern and skipped with a log line when this Astro Bot build differs. Replaces the other game-patch presets (only one can be on).",
+  "description": "Everything from the AstroHybrid project that applies on a tablet in one preset: faster lighting (non-tiled, GI off), fixed 1080p dynamic resolution, crash guards (soft assert, 8 MiB command buffers, NULL guards, Havok guard), and real-time game speed below 60 fps with a cloth clamp (KYTY_GAME_SPEED). Each patch is found by byte pattern and skipped with a log line when this Astro Bot build differs. On by default; uses the Turnip gen8-v37 driver when installed (mainline v32 hung in the crash-landing scene in ~1 of 2 runs on the OnePlus Pad 3). Only one game patch can be active: with another game-patch preset also on, this one is used (first by id) and the other's patch is ignored.",
+  "defaultOn": true,
   "launch": {
     "env": {
       "KYTY_GAME_SPEED": "1"
     },
-    "gamePatch": "astro_astrohybrid.json"
+    "gamePatch": "astro_astrohybrid.json",
+    "preferredGpuDriver": "turnip-gen8-v37"
   }
 }

@@ -64,7 +64,7 @@ class MainActivity : Activity(), SettingsHost, LibraryActions {
         drivers = GpuDriverController(this, settings, worker, { mainHandler.post(it) }, ::showMessage)
         presets = GamePresets(this, settings)
         layouts = OverlayProfileStore(File(filesDir, OverlayProfileStore.DIRECTORY_NAME))
-        launcher = LaunchCoordinator(this, settings, drivers)
+        launcher = LaunchCoordinator(this, settings, drivers, presets)
         covers = CoverLoader(targetPx = dp(Theme.HERO_COVER))
         root = FrameLayout(this).apply {
             setBackgroundColor(Theme.INK)
@@ -181,7 +181,7 @@ class MainActivity : Activity(), SettingsHost, LibraryActions {
             settings.resolution, settings.hudEnabled, settings.touchControlsEnabled,
             settings.gameSettings(game.path), settings.renderScale, settings.gpuTurbo,
         )
-        return "${options.resolution.label}, render ${options.renderScale.label}\nGPU driver: ${drivers.summaryFor(game.path)}"
+        return "${options.resolution.label}, render ${options.renderScale.label}\nGPU driver: ${drivers.summaryFor(game.path, presets.preferredDriverFor(game))}"
     }
 
     override fun selectionChanged(game: GameEntry) = Unit

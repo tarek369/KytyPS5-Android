@@ -103,13 +103,15 @@ class LauncherSettings(context: Context) {
         editor.apply()
     }
 
-    /** Ids of the shipped config presets (GamePresets) turned on for a title; none by default (opt-in). */
-    fun enabledPresets(titleId: String): Set<String> =
-        prefs.getStringSet(KEY_GAME_PRESETS_PREFIX + titleId, null)?.toSet().orEmpty()
+    /**
+     * Ids of the shipped config presets (GamePresets) the user saved for a title, or null when the
+     * user never saved a choice (default-on presets then apply). An empty set means "all off".
+     */
+    fun savedPresets(titleId: String): Set<String>? =
+        prefs.getStringSet(KEY_GAME_PRESETS_PREFIX + titleId, null)?.toSet()
 
     fun setEnabledPresets(titleId: String, presetIds: Set<String>) {
-        val key = KEY_GAME_PRESETS_PREFIX + titleId
-        prefs.edit().apply { if (presetIds.isEmpty()) remove(key) else putStringSet(key, presetIds.toSet()) }.apply()
+        prefs.edit().putStringSet(KEY_GAME_PRESETS_PREFIX + titleId, presetIds.toSet()).apply()
     }
 
     companion object {

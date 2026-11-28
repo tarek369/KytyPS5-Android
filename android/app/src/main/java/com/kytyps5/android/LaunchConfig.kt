@@ -86,14 +86,21 @@ object LaunchArgs {
             (if (gpuTurbo) arrayOf(FLAG_GPU_TURBO) else emptyArray())
 }
 
-/** Which GPU driver a launch uses: a per-game override wins over the global choice. */
+/** Which GPU driver a launch uses: a per-game override wins over a preset's preferred driver, which wins over the global choice. */
 object GpuDriverChoice {
     /**
      * Effective driver id: [gameOverride] when set, else [globalId]. "" (or an id that is no longer
      * imported, per [isImported]) means the system driver and resolves to null.
      */
-    fun resolve(globalId: String, gameOverride: String?, isImported: (String) -> Boolean): String? {
-        val id = gameOverride ?: globalId
+    fun resolve(
+        globalId: String,
+        gameOverride: String?,
+        isImported: (String) -> Boolean,
+        presetPreferred: String? = null,
+    ): String? {
+        // A preset's preferred driver beats only the global default, and only when it is imported.
+        val preferred = presetPreferred?.takeIf { gameOverride == null && isImported(it) }
+        val id = gameOverride ?: preferred ?: globalId
         return id.takeIf { it != LauncherSettings.SYSTEM_DRIVER && isImported(it) }
     }
 }

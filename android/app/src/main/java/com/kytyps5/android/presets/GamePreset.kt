@@ -1,5 +1,6 @@
 package com.kytyps5.android.presets
 
+import com.kytyps5.android.GpuDriverStore
 import com.kytyps5.android.stringAt
 import com.kytyps5.android.stringOr
 import java.io.File
@@ -35,6 +36,8 @@ data class GamePreset(
     val target: PresetTarget,
     val files: List<String>,
     val launch: PresetLaunch = PresetLaunch(),
+    /** On for a title until the user saves a preset choice for it (see [PresetSelection]). */
+    val defaultOn: Boolean = false,
 )
 
 /**
@@ -46,8 +49,10 @@ data class PresetLaunch(
     val env: Map<String, String> = emptyMap(),
     val renderScale: Float? = null,
     val gamePatch: String? = null,
+    /** Imported GPU driver id to launch with while this preset is on (beats the global choice only). */
+    val preferredGpuDriver: String? = null,
 ) {
-    val isEmpty: Boolean get() = env.isEmpty() && renderScale == null && gamePatch == null
+    val isEmpty: Boolean get() = env.isEmpty() && renderScale == null && gamePatch == null && preferredGpuDriver == null
 
     companion object {
         /** Only the emulator's own knobs: a preset cannot change the loader, Mesa or Android variables. */
@@ -95,6 +100,11 @@ object PresetManifest {
         if (id != folderName) return Result.Invalid("id \"$id\" does not match folder \"$folderName\"")
         val name = obj.stringOr("name").trim()
         if (name.isEmpty()) return Result.Invalid("missing name")
+        val defaultOn = if (obj.has("defaultOn")) {
+            obj.opt("defaultOn") as? Boolean ?: return Result.Invalid("defaultOn must be true or false")
+        } else {
+            false
+        }
         val launch = when {
             !obj.has("launch") -> PresetLaunch()
             schema < 2 -> return Result.Invalid("launch needs schemaVersion 2")
@@ -121,6 +131,7 @@ object PresetManifest {
                 target = target,
                 files = files,
                 launch = launch,
+                defaultOn = defaultOn,
             ),
         )
     }
@@ -130,10 +141,10 @@ object PresetManifest {
         data class Invalid(val reason: String) : LaunchResult
     }
 
-    /** "launch": {"env": {"KYTY_X": "1"}, "renderScale": 0.75, "gamePatch": "x.json"}; every field optional. */
+    /** "launch": {"env": {"KYTY_X": "1"}, "renderScale": 0.75, "gamePatch": "x.json", "preferredGpuDriver": "id"}; every field optional. */
     private fun parseLaunch(obj: JSONObject?): LaunchResult {
         obj ?: return LaunchResult.Invalid("launch is not an object")
-        val known = setOf("env", "renderScale", "gamePatch")
+        val known = setOf("env", "renderScale", "gamePatch", "preferredGpuDriver")
         obj.keys().asSequence().firstOrNull { it !in known }?.let { return LaunchResult.Invalid("unknown launch option \"$it\"") }
         val env = linkedMapOf<String, String>()
         if (obj.has("env")) {
@@ -166,7 +177,16 @@ object PresetManifest {
         } else {
             null
         }
-        return LaunchResult.Ok(PresetLaunch(env, renderScale, gamePatch))
+        val driver = if (obj.has("preferredGpuDriver")) {
+            val id = obj.opt("preferredGpuDriver") as? String
+            if (id == null || !GpuDriverStore.isSafeId(id)) {
+                return LaunchResult.Invalid("preferredGpuDriver must be a driver id (a-z, 0-9, -)")
+            }
+            id
+        } else {
+            null
+        }
+        return LaunchResult.Ok(PresetLaunch(env, renderScale, gamePatch, driver))
     }
 
     /** A forward-slash path below the target folder: no leading slash, no ".", "..", or empty segments. */

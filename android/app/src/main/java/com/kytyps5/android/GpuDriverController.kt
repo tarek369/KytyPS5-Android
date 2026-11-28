@@ -28,17 +28,23 @@ class GpuDriverController(
     fun list(): List<GpuDriver> = store.list()
 
     /** The driver [gamePath] launches with (per-game override, else global), or null for the system driver. */
-    fun driverFor(gamePath: String): GpuDriver? =
-        GpuDriverChoice.resolve(settings.gpuDriverId, settings.gameGpuDriverOverride(gamePath)) { store.find(it) != null }
-            ?.let(store::find)
+    fun driverFor(gamePath: String, presetPreferred: String? = null): GpuDriver? =
+        GpuDriverChoice.resolve(
+            settings.gpuDriverId,
+            settings.gameGpuDriverOverride(gamePath),
+            isImported = { store.find(it) != null },
+            presetPreferred = presetPreferred,
+        )?.let(store::find)
 
-    fun driverDirFor(gamePath: String): String? = driverFor(gamePath)?.directory?.absolutePath
+    fun driverDirFor(gamePath: String, presetPreferred: String? = null): String? =
+        driverFor(gamePath, presetPreferred)?.directory?.absolutePath
 
     fun nameOf(id: String): String =
         if (id == LauncherSettings.SYSTEM_DRIVER) SYSTEM_LABEL else store.find(id)?.label ?: "$SYSTEM_LABEL (missing: $id)"
 
     /** Short description of the driver a game will use, for the library's game summary. */
-    fun summaryFor(gamePath: String): String = driverFor(gamePath)?.label ?: SYSTEM_LABEL
+    fun summaryFor(gamePath: String, presetPreferred: String? = null): String =
+        driverFor(gamePath, presetPreferred)?.label ?: SYSTEM_LABEL
 
     fun remove(driver: GpuDriver) {
         if (store.delete(driver.id)) {
