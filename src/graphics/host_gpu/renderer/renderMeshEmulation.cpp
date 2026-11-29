@@ -38,6 +38,15 @@ bool MeshRingTraceEnabled() {
 	return enabled;
 }
 
+// KYTY_MESH_BATCH=1 (needs --render-pass-mode 2): see CommandBuffer::NoteMeshRingWrite.
+bool MeshBatchEnabled() {
+	static const bool enabled = [] {
+		const char* value = std::getenv("KYTY_MESH_BATCH");
+		return value != nullptr && std::strcmp(value, "1") == 0;
+	}();
+	return enabled;
+}
+
 struct MeshEmulationSizes {
 	uint64_t vertex_bytes = 0;
 	uint64_t index_bytes  = 0;
@@ -185,18 +194,23 @@ RenderExecutor::EmulatedMeshDraw RenderExecutor::RecordEmulatedMesh(
 	Common::PerfStats::Count(Common::PerfStats::Counter::MeshDispatches);
 	Common::PerfStats::Count(Common::PerfStats::Counter::MeshIndices, sizes.index_count);
 
-	vk::BufferMemoryBarrier written {};
-	written.srcAccessMask       = vk::AccessFlagBits::eShaderWrite;
-	written.dstAccessMask       = vk::AccessFlagBits::eIndexRead | vk::AccessFlagBits::eShaderRead;
-	written.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-	written.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-	written.buffer              = output.buffer;
-	written.offset              = output.offset;
-	written.size                = index_offset + sizes.index_bytes;
-	vk_buffer.pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
-	                          vk::PipelineStageFlagBits::eVertexInput |
-	                              vk::PipelineStageFlagBits::eVertexShader,
-	                          {}, 0, nullptr, 1, &written, 0, nullptr);
+	if (MeshBatchEnabled() && CommandBuffer::RenderPassMode(m_context.GetGraphics()) >= 2) {
+		buffer.NoteMeshRingWrite(output.buffer, output.offset,
+		                         output.offset + index_offset + sizes.index_bytes);
+	} else {
+		vk::BufferMemoryBarrier written {};
+		written.srcAccessMask       = vk::AccessFlagBits::eShaderWrite;
+		written.dstAccessMask       = vk::AccessFlagBits::eIndexRead | vk::AccessFlagBits::eShaderRead;
+		written.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		written.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		written.buffer              = output.buffer;
+		written.offset              = output.offset;
+		written.size                = index_offset + sizes.index_bytes;
+		vk_buffer.pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
+		                          vk::PipelineStageFlagBits::eVertexInput |
+		                              vk::PipelineStageFlagBits::eVertexShader,
+		                          {}, 0, nullptr, 1, &written, 0, nullptr);
+	}
 	static std::atomic_uint32_t s_logged = 0;
 	if (s_logged.fetch_add(1, std::memory_order_relaxed) < 16) {
 		LOGF("Mesh emulation: MS=0x%016" PRIx64 " groups=%ux%u%s vertices=%" PRIu64

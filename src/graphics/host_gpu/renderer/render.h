@@ -150,6 +150,12 @@ public:
 	[[nodiscard]] bool HoistsBarriers() const noexcept { return m_hoist_barriers; }
 	// The effective --render-pass-mode (auto resolves per host driver).
 	[[nodiscard]] static uint32_t RenderPassMode(const GraphicContext& graphics);
+	// KYTY_MESH_BATCH=1 (deferred passes with --render-pass-mode 2): an emulated mesh dispatch
+	// records no compute -> vertex barrier of its own. The ring range it wrote is noted here and
+	// one barrier covering all noted ranges is recorded before the pass that reads them begins
+	// (EndRendering) or the buffer ends, so consecutive dispatches run back to back.
+	void NoteMeshRingWrite(vk::Buffer buffer, uint64_t begin, uint64_t end) const;
+	void FlushMeshRingWrites() const;
 	// --perf-stats GPU timestamps: closes a timed region (see GpuTimer::Mark).
 	void MarkGpu(const char* kind, uint64_t hash = 0) const;
 	void MarkGpu(const char* kind, uint64_t hash, const GpuPassInfo& info) const;
@@ -221,6 +227,9 @@ private:
 	mutable uint32_t    m_pass_draws   = 0;
 	mutable uint64_t    m_pass_indices = 0;
 	mutable uint64_t    m_pass_serial  = 0;
+	mutable vk::Buffer  m_mesh_ring_buffer = nullptr;
+	mutable uint64_t    m_mesh_ring_begin  = 0;
+	mutable uint64_t    m_mesh_ring_end    = 0;
 	bool                m_hoist_barriers = false;
 	GpuTimer&           m_timer;
 	HW::Context*        m_registers   = nullptr;

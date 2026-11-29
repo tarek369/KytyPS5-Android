@@ -254,7 +254,41 @@ void CommandBuffer::OrderPassBeforeLaterWork() const {
 	Common::PerfStats::Count(Common::PerfStats::Counter::GraphicsComputeBarriers);
 }
 
+void CommandBuffer::NoteMeshRingWrite(vk::Buffer buffer, uint64_t begin, uint64_t end) const {
+	if (m_mesh_ring_buffer != nullptr && m_mesh_ring_buffer != buffer) {
+		FlushMeshRingWrites();
+	}
+	if (m_mesh_ring_buffer == nullptr) {
+		m_mesh_ring_buffer = buffer;
+		m_mesh_ring_begin  = begin;
+		m_mesh_ring_end    = end;
+		return;
+	}
+	m_mesh_ring_begin = std::min(m_mesh_ring_begin, begin);
+	m_mesh_ring_end   = std::max(m_mesh_ring_end, end);
+}
+
+void CommandBuffer::FlushMeshRingWrites() const {
+	if (m_mesh_ring_buffer == nullptr) {
+		return;
+	}
+	vk::BufferMemoryBarrier written {};
+	written.srcAccessMask       = vk::AccessFlagBits::eShaderWrite;
+	written.dstAccessMask       = vk::AccessFlagBits::eIndexRead | vk::AccessFlagBits::eShaderRead;
+	written.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	written.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	written.buffer              = m_mesh_ring_buffer;
+	written.offset              = m_mesh_ring_begin;
+	written.size                = m_mesh_ring_end - m_mesh_ring_begin;
+	Handle().pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
+	                         vk::PipelineStageFlagBits::eVertexInput |
+	                             vk::PipelineStageFlagBits::eVertexShader,
+	                         {}, 0, nullptr, 1, &written, 0, nullptr);
+	m_mesh_ring_buffer = nullptr;
+}
+
 void CommandBuffer::EndRendering(PassEnd reason) const {
+	FlushMeshRingWrites();
 	if (!m_rendering) {
 		return;
 	}
