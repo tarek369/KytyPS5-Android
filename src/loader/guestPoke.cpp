@@ -145,8 +145,10 @@ std::vector<uint64_t> Scan(const PatternScan::Pattern& pattern, uint64_t lo, uin
 	const auto scanned = ForEachPiece(
 	    lo, hi, pattern.Size() - 1,
 	    [&](uint64_t at, const uint8_t* bytes, uint64_t count, uint64_t available) {
-		    for (uint64_t index = 0; index < count && hits.size() < max_hits; index++) {
-			    if (index + pattern.Size() <= available && ((at + index) % align) == 0 &&
+		    const uint8_t first = pattern.bytes[0]; // patterns always start with a real byte
+		    const uint64_t begin = (align - at % align) % align;
+		    for (uint64_t index = begin; index < count && hits.size() < max_hits; index += align) {
+			    if (bytes[index] == first && index + pattern.Size() <= available &&
 			        PatternScan::MatchesAt(bytes + index, pattern)) {
 				    hits.push_back(at + index);
 			    }
