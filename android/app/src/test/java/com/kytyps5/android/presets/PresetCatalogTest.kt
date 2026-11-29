@@ -132,9 +132,9 @@ class PresetCatalogTest {
     fun shippedAstroHybridPresetsAreValid() {
         val shipped = PresetCatalog(DirectoryPresetSource(File("src/main/assets/${PresetCatalog.ASSET_ROOT}"))) { warnings += it }
         val presets = shipped.forTitle("PPSA21567").associateBy { it.id }
-        assertEquals(setOf("perf720", "stability", "fastlight", "fixed1080p", "astrohybrid"), presets.keys)
+        assertEquals(setOf("perf720", "stability", "fastlight", "fixed1080p", "astrohybrid", "out1080", "astro720", "astro900"), presets.keys)
         val hex = Regex("^([0-9A-Fa-f]{2}|\\?\\?)+$")
-        for (id in listOf("stability", "fastlight", "fixed1080p", "astrohybrid")) {
+        for (id in listOf("stability", "fastlight", "fixed1080p", "astrohybrid", "astro720", "astro900")) {
             val preset = presets.getValue(id)
             assertTrue(id, preset.description.length > 80)
             assertEquals(id, "1", preset.launch.env["KYTY_GAME_SPEED"])

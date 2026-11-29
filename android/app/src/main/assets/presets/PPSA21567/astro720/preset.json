@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 2,
+  "id": "astro720",
+  "name": "Performance 720p (AstroHybrid + 1280x720 render, frame generation)",
+  "description": "Everything in the AstroHybrid preset, plus the game renders its 3D scene at 1280x720 instead of 1920x1080 (output and post-processing stay at 1080p). Patches are found by byte pattern, so they work on older Astro Bot builds too. Measured on the OnePlus Pad 3 standing at the first level: 22.3 fps median (vs 16.5 at 1080p), about 60 shown with frame generation. Softer image. Turning this on replaces the default AstroHybrid patch (only one game patch can be active; this preset sorts first).",
+  "defaultOn": false,
+  "launch": {
+    "env": {
+      "KYTY_GAME_SPEED": "1",
+      "KYTY_FRAMEGEN": "1"
+    },
+    "gamePatch": "astro_r720.json",
+    "preferredGpuDriver": "turnip-gen8-v37"
+  }
+}
