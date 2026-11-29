@@ -45,6 +45,7 @@ constexpr uint64_t kEntryStackSlack    = 64;  // headroom below a stack top befo
 Runtime g_runtime {};
 
 std::atomic<HostFaultHandler> g_fault_handler {nullptr};
+std::atomic<WatchFaultHook>   g_watch_hook {nullptr};
 
 struct AttachedGuestThread {
 	FEX::HLE::ThreadStateObject* state     = nullptr;
@@ -97,11 +98,16 @@ struct SavedGuestRegs {
 
 // FEX delivers Kyty's SIGSEGV hook through the signal delegator, before its own handling.
 bool HostSigsegv(FEXCore::Core::InternalThreadState* /*thread*/, int /*sig*/, void* info, void* ucontext) {
+	const auto* si = static_cast<const siginfo_t*>(info);
+	if (auto* watch = g_watch_hook.load(std::memory_order_acquire); watch != nullptr &&
+	    watch(reinterpret_cast<uintptr_t>(si->si_addr), Common::HostException::IsWriteFault(ucontext),
+	          ucontext)) {
+		return true;
+	}
 	auto* handler = g_fault_handler.load(std::memory_order_acquire);
 	if (handler == nullptr) {
 		return false;
 	}
-	const auto* si       = static_cast<const siginfo_t*>(info);
 	const bool  is_write = Common::HostException::IsWriteFault(ucontext);
 	Common::HostException::RecordFaultRegisters(ucontext);
 	return handler(reinterpret_cast<uintptr_t>(si->si_addr), is_write);
@@ -423,15 +429,27 @@ bool CaptureFaultingGuestRegisters(void* host_signal_context, GuestRegisters* ou
 	return true;
 }
 
+static void EnsureHostSigsegvHook() {
+	static std::once_flag once;
+	std::call_once(once, [] {
+		Fex::GetRuntime().signals->RegisterHostSignalHandlerFirst(SIGSEGV, HostSigsegv, true);
+	});
+}
+
 void RegisterHostFaultHandler(HostFaultHandler handler) {
 	if (!Init()) {
 		Die("RegisterHostFaultHandler before translator init");
 	}
-	static std::once_flag once;
 	g_fault_handler.store(handler, std::memory_order_release);
-	std::call_once(once, [] {
-		Fex::GetRuntime().signals->RegisterHostSignalHandlerFirst(SIGSEGV, HostSigsegv, true);
-	});
+	EnsureHostSigsegvHook();
+}
+
+void RegisterWatchFaultHook(WatchFaultHook hook) {
+	if (!Init()) {
+		Die("RegisterWatchFaultHook before translator init");
+	}
+	g_watch_hook.store(hook, std::memory_order_release);
+	EnsureHostSigsegvHook();
 }
 
 } // namespace Cpu::GuestCpu

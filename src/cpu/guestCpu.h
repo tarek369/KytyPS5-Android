@@ -27,6 +27,12 @@ using HleThunk = Loader::GuestAbi::HleThunk;
 // a host that write-protects guest memory (GPU write tracking) must claim its faults here.
 using HostFaultHandler = bool (*)(uintptr_t fault_address, bool is_write);
 
+// Diagnostic watchpoint hook (loader/guestWatch.h): runs before HostFaultHandler with the raw host
+// signal context, so it can recover the guest RIP through CaptureFaultingGuestRegisters. Must be
+// async-signal-safe. Only one hook is kept; installing it also installs the host SIGSEGV hook.
+using WatchFaultHook = bool (*)(uintptr_t fault_address, bool is_write, void* host_signal_context);
+void RegisterWatchFaultHook(WatchFaultHook hook);
+
 // Largest number of integer arguments CallGuest passes in registers (RDI, RSI, RDX, RCX, R8, R9).
 inline constexpr size_t kMaxCallArgs = 6;
 

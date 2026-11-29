@@ -26,6 +26,7 @@
 #include "loader/guestCall.h"
 #include "loader/guestHostFunction.h"
 #include "loader/guestInstructionPatcher.h"
+#include "loader/guestWatch.h"
 #include "loader/jit.h"
 #include "loader/symbolDatabase.h"
 #include "loader/x64InstructionEmulator.h"
@@ -833,6 +834,10 @@ static bool KytyExceptionHandler(const Common::HostException::ExceptionInfo& exc
 			}
 		}
 #endif
+		if (Loader::GuestWatch::HandleFault(info->access_violation_vaddr, access == GpuAccess::Write,
+		                                    info->native_context)) {
+			return true;
+		}
 		if (Libs::LibKernel::Memory::HandleGpuFault(access, info->access_violation_vaddr)) {
 			return true;
 		}
