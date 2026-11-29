@@ -51,7 +51,7 @@ struct Snapshot {
 // The current knobs (re-read at most once a second). Never null.
 [[nodiscard]] const Snapshot& Current();
 
-// KYTY_TITLE_WORKAROUNDS=1 (opt-in): built-in knob lines for known titles, keyed by TITLE_ID and
+// KYTY_TITLE_WORKAROUNDS (default on for Android, opt-in elsewhere; =0 off, =1 on): built-in knob lines for known titles, keyed by TITLE_ID and
 // parsed like the live file, applied for the whole run (without KYTY_LIVE_KNOBS too) on top of
 // the live knobs. Only the skip keys are used. Empty for other titles or without the variable.
 [[nodiscard]] const Snapshot& TitleWorkarounds();

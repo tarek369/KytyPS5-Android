@@ -222,8 +222,16 @@ bool Matches(const std::vector<std::string>& prefixes, uint64_t hash) {
 
 const Snapshot& TitleWorkarounds() {
 	static const Snapshot snapshot = [] {
+		// Default on for Android (Adreno/Turnip device losses), opt-in elsewhere;
+		// KYTY_TITLE_WORKAROUNDS=0 / =1 force it off / on.
+#if defined(__ANDROID__)
+		constexpr bool kDefaultOn = true;
+#else
+		constexpr bool kDefaultOn = false;
+#endif
 		const char* value = std::getenv("KYTY_TITLE_WORKAROUNDS");
-		if (value == nullptr || std::strcmp(value, "1") != 0) {
+		const bool  on    = value == nullptr || *value == '\0' ? kDefaultOn : std::strcmp(value, "0") != 0;
+		if (!on) {
 			return Snapshot {};
 		}
 		std::string title_id;
