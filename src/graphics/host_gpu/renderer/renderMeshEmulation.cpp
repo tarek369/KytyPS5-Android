@@ -137,8 +137,14 @@ RenderExecutor::EmulatedMeshDraw RenderExecutor::RecordEmulatedMesh(
 	// consecutive emulated mesh draws keep sharing one pass (see CommandBuffer::BeginRendering).
 	if (output.reuses_current || CommandBuffer::RenderPassMode(m_context.GetGraphics()) < 2) {
 		// Earlier draws of this command buffer still read the range being rewritten; draws of
-		// the open pass would otherwise execute after this dispatch.
-		m_context.GetCommandScheduler().EndRendering(PassEnd::Compute);
+		// the open pass would otherwise execute after this dispatch. KYTY_MESH_HOIST=1 instead
+		// suspends the pass around a dispatch to a fresh range (the tiler keeps its tile
+		// contents; the next mesh draw resumes the pass).
+		const bool hoist = !output.reuses_current && CommandBuffer::MeshHoistEnabled() &&
+		                   CommandBuffer::RenderPassMode(m_context.GetGraphics()) == 0;
+		if (!hoist || !buffer.SuspendRendering()) {
+			m_context.GetCommandScheduler().EndRendering(PassEnd::Compute);
+		}
 	}
 	const auto vk_buffer = buffer.Handle();
 	if (output.reuses_current) {

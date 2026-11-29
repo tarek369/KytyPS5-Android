@@ -1764,7 +1764,7 @@ void RenderExecutor::ExecutePreparedDraw(uint64_t submit_id, CommandBuffer& buff
 	if (!draw.IsIndexed()) {
 		SetDrawDebugPhase(buffer, submit_id, draw, 0x400u);
 	}
-	m_context.GetCommandScheduler().BeginRendering(rendering);
+	m_context.GetCommandScheduler().BeginRendering(rendering, mesh_emulated);
 	// The emulated mesh stage ran ahead of the pass; only the remaining stages read in it.
 	MarkPassImages(buffer, mesh_emulated ? stages.subspan(1) : stages,
 	               std::span {state.color_info, state.color_count}, state.depth_info);

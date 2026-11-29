@@ -27,7 +27,7 @@ public:
 	KYTY_CLASS_NO_COPY(CommandScheduler);
 
 	void           Begin(HW::Context& registers, HW::UserConfig& user_config, HW::Shader& shaders);
-	void           BeginRendering(const RenderState& state);
+	void           BeginRendering(const RenderState& state, bool suspendable = false);
 	void           EndRendering(PassEnd reason = PassEnd::Other);
 	// Whether an image barrier may be recorded ahead of the open render pass instead of ending
 	// it: the pass is deferred and the image (last used in pass `image_pass_serial`) is not used

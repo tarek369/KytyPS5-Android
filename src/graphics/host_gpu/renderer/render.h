@@ -139,8 +139,15 @@ public:
 	// recorded through Handle() while a pass is open therefore execute BEFORE the pass; only
 	// PassHandle() records inside it. This lets mesh-emulation compute dispatches run ahead of
 	// the pass instead of splitting it per draw (a full tile load/store on tilers).
-	void BeginRendering(const RenderState& state) const;
+	// `suspendable`: the pass begins with VK_RENDERING_SUSPENDING_BIT so that an emulated mesh
+	// dispatch can run between two of its draws (SuspendRendering) without a tile store/load.
+	void BeginRendering(const RenderState& state, bool suspendable = false) const;
 	void EndRendering(PassEnd reason = PassEnd::Other) const;
+	// KYTY_MESH_HOIST=1: ends the open instance of a suspendable pass and keeps the pass alive;
+	// the next BeginRendering with the same targets resumes it. Returns false when the open
+	// pass cannot be suspended (the caller ends it instead). True when no pass is open.
+	[[nodiscard]] bool SuspendRendering() const;
+	[[nodiscard]] static bool MeshHoistEnabled();
 	[[nodiscard]] bool IsRendering() const noexcept { return m_rendering; }
 	// Counts render passes; Image::pass_serial records the last pass that used an image.
 	[[nodiscard]] uint64_t PassSerial() const noexcept { return m_pass_serial; }
@@ -199,7 +206,8 @@ private:
 	void End() const;
 
 	void BeginPassBuffer(const RenderState& state) const;
-	void RecordBeginRendering(const RenderState& state, bool secondary) const;
+	void RecordBeginRendering(const RenderState& state, bool secondary,
+	                          vk::RenderingFlags extra = {}) const;
 	void OrderPassBeforeLaterWork() const;
 	[[nodiscard]] bool DefersRenderPasses() const;
 
@@ -217,6 +225,8 @@ private:
 	uint64_t            m_debug_arg4      = 0;
 	mutable RenderState m_render_state;
 	mutable bool        m_rendering   = false;
+	mutable bool        m_suspendable = false; // the open instance carries SUSPENDING
+	mutable bool        m_suspended   = false; // the pass is suspended, to be resumed or closed
 	mutable uint64_t    m_pass_shader  = 0;
 	mutable uint32_t    m_pass_draws   = 0;
 	mutable uint64_t    m_pass_indices = 0;

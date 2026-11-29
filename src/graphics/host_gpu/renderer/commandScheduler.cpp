@@ -174,8 +174,8 @@ void CommandScheduler::Begin(HW::Context& registers, HW::UserConfig& user_config
 	}
 }
 
-void CommandScheduler::BeginRendering(const RenderState& state) {
-	Current().BeginRendering(state);
+void CommandScheduler::BeginRendering(const RenderState& state, bool suspendable) {
+	Current().BeginRendering(state, suspendable);
 }
 
 void CommandScheduler::EndRendering(PassEnd reason) {

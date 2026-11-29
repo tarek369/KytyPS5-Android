@@ -124,21 +124,60 @@ static bool SamePass(const RenderState& open, const RenderState& next) {
 	return a == b;
 }
 
-void CommandBuffer::BeginRendering(const RenderState& state) const {
+bool CommandBuffer::MeshHoistEnabled() {
+	static const bool enabled = [] {
+		const char* value = std::getenv("KYTY_MESH_HOIST");
+		return value != nullptr && value[0] == '1';
+	}();
+	return enabled;
+}
+
+bool CommandBuffer::SuspendRendering() const {
+	if (!m_rendering) {
+		return true;
+	}
+	if (!m_suspendable) {
+		return false;
+	}
+	Handle().endRendering();
+	m_rendering   = false;
+	m_suspendable = false;
+	m_suspended   = true;
+	return true;
+}
+
+void CommandBuffer::BeginRendering(const RenderState& state, bool suspendable) const {
 	if (m_rendering && SamePass(m_render_state, state)) {
 		return;
 	}
 	EXIT_IF(state.width == 0 || state.height == 0 || state.num_layers == 0 ||
 	        state.num_color_attachments > RENDER_COLOR_ATTACHMENTS_MAX);
+	suspendable = suspendable && MeshHoistEnabled() && !DefersRenderPasses();
+	if (m_suspended && SamePass(m_render_state, state)) {
+		// Resume the suspended pass: the emulated mesh dispatches in between ran ahead of it.
+		auto flags = vk::RenderingFlags {vk::RenderingFlagBits::eResuming};
+		if (suspendable) {
+			flags |= vk::RenderingFlagBits::eSuspending;
+		}
+		RecordBeginRendering(m_render_state, false, flags);
+		m_suspended   = false;
+		m_suspendable = suspendable;
+		m_rendering   = true;
+		m_pass_serial++;
+		return;
+	}
 	EndRendering(PassEnd::State);
 	MarkGpu("misc");
 	if (DefersRenderPasses()) {
 		BeginPassBuffer(state);
 	} else {
-		RecordBeginRendering(state, false);
+		RecordBeginRendering(state, false,
+		                     suspendable ? vk::RenderingFlags {vk::RenderingFlagBits::eSuspending}
+		                                 : vk::RenderingFlags {});
 	}
 	m_render_state = state;
 	m_rendering    = true;
+	m_suspendable  = suspendable;
 	m_pass_serial++;
 }
 
@@ -169,7 +208,8 @@ void CommandBuffer::BeginPassBuffer(const RenderState& state) const {
 	m_scheduler.GetDynamicState().Invalidate();
 }
 
-void CommandBuffer::RecordBeginRendering(const RenderState& state, bool secondary) const {
+void CommandBuffer::RecordBeginRendering(const RenderState& state, bool secondary,
+                                         vk::RenderingFlags extra) const {
 	std::array<vk::RenderingAttachmentInfo, RENDER_COLOR_ATTACHMENTS_MAX> colors {};
 	for (uint32_t i = 0; i < state.num_color_attachments; i++) {
 		const auto& attachment = state.color_attachments[i];
@@ -205,11 +245,14 @@ void CommandBuffer::RecordBeginRendering(const RenderState& state, bool secondar
 	rendering.pColorAttachments    = colors.data();
 	rendering.pDepthAttachment     = depth_stencil.has_depth ? &depth : nullptr;
 	rendering.pStencilAttachment   = depth_stencil.has_stencil ? &stencil : nullptr;
+	rendering.flags = extra;
 	if (secondary) {
-		rendering.flags = vk::RenderingFlagBits::eContentsSecondaryCommandBuffers;
+		rendering.flags |= vk::RenderingFlagBits::eContentsSecondaryCommandBuffers;
 	}
 	Handle().beginRendering(rendering);
-	Common::PerfStats::Count(Common::PerfStats::Counter::RenderPasses);
+	if (!(extra & vk::RenderingFlagBits::eResuming)) {
+		Common::PerfStats::Count(Common::PerfStats::Counter::RenderPasses);
+	}
 }
 
 // KYTY_PASS_BARRIER=1 (opt-in): orders every finished render pass before everything recorded
@@ -255,6 +298,12 @@ void CommandBuffer::OrderPassBeforeLaterWork() const {
 }
 
 void CommandBuffer::EndRendering(PassEnd reason) const {
+	if (m_suspended) {
+		// Close the suspended pass with an empty resuming instance (the final store).
+		RecordBeginRendering(m_render_state, false, vk::RenderingFlagBits::eResuming);
+		m_suspended = false;
+		m_rendering = true;
+	}
 	if (!m_rendering) {
 		return;
 	}
@@ -287,6 +336,7 @@ void CommandBuffer::EndRendering(PassEnd reason) const {
 	m_pass_draws   = 0;
 	m_pass_indices = 0;
 	m_rendering    = false;
+	m_suspendable  = false;
 	m_render_state = {};
 	OrderPassBeforeLaterWork();
 }
