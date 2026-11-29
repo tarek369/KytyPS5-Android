@@ -1290,9 +1290,14 @@ void Presenter::Impl::PresentGuestFrame() {
 		ReportFrameGen();
 		return;
 	}
-	static constexpr int64_t kDefaultMaxGenerated = 2;
-	const auto               max_generated        = static_cast<uint32_t>(std::clamp<int64_t>(
-        LiveKnobs::Int("framegen_max", kDefaultMaxGenerated), 1, FrameGenPacer::MAX_GENERATED));
+	// Generated frames per real frame: live `framegen_max`, else KYTY_FRAMEGEN_MAX, else 2.
+	static const int64_t kDefaultMaxGenerated = [] {
+		const char* raw = std::getenv("KYTY_FRAMEGEN_MAX");
+		const int   n   = raw != nullptr ? std::atoi(raw) : 0;
+		return static_cast<int64_t>(n > 0 ? n : 2);
+	}();
+	const auto max_generated = static_cast<uint32_t>(std::clamp<int64_t>(
+	    LiveKnobs::Int("framegen_max", kDefaultMaxGenerated), 1, FrameGenPacer::MAX_GENERATED));
 	const auto               step = pacer.OnGuestFrame(Common::Timer::QueryPerformanceCounter(),
 	                                                   Common::Timer::QueryPerformanceFrequency(),
 	                                                   Config::GetVblankFrequency(), max_generated);
