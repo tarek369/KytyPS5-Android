@@ -214,8 +214,18 @@ std::vector<PatternScan::Region> BuildRegions(const Program& program) {
 // The module's readable segments, so chains and scans can start from the game's static data.
 void RegisterModuleRanges(const Program& program) {
 	std::vector<std::pair<uint64_t, uint64_t>> ranges;
-	for (const auto& region: BuildRegions(program)) {
-		ranges.emplace_back(program.base_vaddr + region.va, region.size);
+	if (program.elf != nullptr && program.base_vaddr != 0) {
+		const auto* ehdr = program.elf->GetEhdr();
+		const auto* phdr = program.elf->GetPhdr();
+		for (Elf64_Half index = 0; index < ehdr->e_phnum; index++) {
+			const auto& segment = phdr[index];
+			const auto  address = program.base_vaddr + segment.p_vaddr;
+			// p_memsz: static data that the game builds at runtime lives in the zero-filled tail.
+			if (segment.p_type == PT_LOAD && segment.p_memsz != 0 && segment.p_flags != 0 &&
+			    IsInsideProgram(program, address, segment.p_memsz)) {
+				ranges.emplace_back(address, segment.p_memsz);
+			}
+		}
 	}
 	GuestPoke::SetDirectReadRanges(std::move(ranges));
 }
