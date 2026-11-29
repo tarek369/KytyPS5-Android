@@ -4,6 +4,7 @@
 #include "common/perfWaits.h"
 #include "graphics/host_gpu/renderer/pipeline/pipelineStats.h"
 #include "libs/controller.h"
+#include "loader/guestPoke.h"
 #include "loader/systemContent.h"
 
 #include <algorithm>
@@ -143,6 +144,12 @@ void Poll() {
 	if (!snapshot->pad_script.empty()) {
 		(void)Libs::Controller::StartPadScript(snapshot->pad_script);
 	}
+	if (!snapshot->memory_commands.empty()) {
+		Loader::GuestPoke::InstallKernelAccess();
+		for (const auto& [command, arguments]: snapshot->memory_commands) {
+			(void)Loader::GuestPoke::RunCommandAsync(command, arguments);
+		}
+	}
 	g_current.store(snapshot, std::memory_order_release);
 }
 
@@ -168,6 +175,8 @@ Snapshot Parse(std::string_view text) {
 			snapshot.mesh_skip_cs = ParsePrefixes(value);
 		} else if (key == "marks") {
 			snapshot.draw_marks = value == "1";
+		} else if (key == "peek" || key == "poke" || key == "scan" || key == "ptrscan") {
+			snapshot.memory_commands.emplace_back(std::string(key), std::string(value));
 		} else if (key == "pad") {
 			snapshot.pad_script = std::string(value);
 		} else if (key == "shake") {

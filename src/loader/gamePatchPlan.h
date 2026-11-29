@@ -10,10 +10,17 @@
 //  - byte pattern: {"pattern": "<hex, ?? = any byte>", "patch": "<hex, ?? = keep>",
 //    "offset": <bytes into the match, default 0>, "occurrences": "unique" (default) | "all"},
 //    found by its bytes, so it works across builds; a mod applies as a whole or is skipped;
+//  - runtime patch: {"runtime": "scan" | "chain", "patch": "<hex, ?? = keep>", ...}, applied while the
+//    game runs to memory it builds on the heap (guestPoke.h): "scan" finds copies by a heap
+//    signature ("pattern", "range": ["lo","hi"], "align", "max_hits"), "chain" follows a pointer
+//    chain ("base": "module+0x.." | "0x..", "steps": ["*", "+0x40", ...]); both take "offset"
+//    (signed, from the match / chain result to the patched bytes), "expect", "verify_ms",
+//    "rescan_ms", "max_writes". Re-applied when the game overwrites the value.
 //  - builtin: {"builtin": "astro_cloth_clamp" | "astro_havok_contact_guard"}, code-cave patches
 //    implemented in C++ (astroPatches.h).
 // "version" is optional (missing or "*" = any build).
 
+#include "loader/guestPoke.h"
 #include "loader/patternScan.h"
 
 #include <cstdint>
@@ -49,6 +56,7 @@ struct PatternMod {
 
 struct Plan {
 	std::vector<PatternMod>  pattern_mods;
+	std::vector<GuestPoke::RuntimePatch> runtime_patches;
 	std::string              title_id;
 	std::string              version;
 	std::string              process;
