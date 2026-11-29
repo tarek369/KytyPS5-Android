@@ -1686,7 +1686,7 @@ uint32_t EmitReadConst(ValueEmitContext& ctx, const IR::Inst& inst) {
 	const auto pointer = state.builder.AllocateId();
 	state.builder.AddFunction(spv::OpAccessChain, TypeStorageBufferElementPointer(state), pointer,
 	                          state.flattened_srt_variable, ConstantU32(state, 0),
-	                          ctx.Arg(inst, 1));
+	                          EmitFlattenedSrtIndex(state, ctx.Arg(inst, 1)));
 	return EmitNative<spv::OpLoad, IR::Type::U32>(state, pointer);
 }
 
@@ -1723,7 +1723,9 @@ uint32_t LoadUniformConstant(ValueEmitContext& ctx, const IR::Inst& inst, const 
 	                          state.memory_byte_offsets[buffer.descriptor_index], ConstantU32(state, 4)));
 	// The offset byte adds at most 15 vectors; only offsets that may reach past the array need
 	// the guard.
-	const bool needs_guard = (dword >> 2u) + 16u > IR::UniformBufferVec4Count;
+	// (A merged mesh dispatch also adds the draw's offset into the shared window.)
+	const bool needs_guard =
+	    (dword >> 2u) + 16u > IR::UniformBufferVec4Count || state.mesh_merge_record != 0;
 	uint32_t   in_range    = 0;
 	if (needs_guard) {
 		in_range = Binary(state, spv::OpULessThan, TypeBool(state), vec4,

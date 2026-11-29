@@ -11982,6 +11982,38 @@ void TestEmulatedMeshCompute() {
     }
   }
 
+  // KYTY_MESH_MERGE: the same stage finds its draw in a table by workgroup index and reads the
+  // draw prefix, output addresses, group count and shader data from that record; push dwords
+  // 0..1 are the table address and nothing else of the push block is read.
+  options.device_features.mesh_shader = false;
+  mesh.merge = true;
+  for (const uint32_t subgroup_size : {32u, 64u}) {
+    mesh.host_subgroup_size = subgroup_size;
+    for (const uint32_t push_start :
+         {PushData::MeshEmulationDrawDwordCount, PushData::DwordCount}) {
+      const auto merged = RecompileForTest(front, options, nullptr, nullptr, push_start);
+      CheckSpirvBinaryValidates(merged.spirv);
+      const auto source = DisassembleSpirvBinary(merged.spirv);
+      Check(entry_model(merged.spirv) == spv::ExecutionModelGLCompute &&
+                merged.program.info.mesh_emulation &&
+                SpirvContainsCapability(merged.spirv, kPhysicalStorageBufferAddresses),
+            "merged emulated mesh stage is not a compute shader");
+      Check(SpirvSourceHasInstructionUsing(source, "OpAccessChain", "vsharp %uint_0 %uint_0") &&
+                SpirvSourceHasInstructionUsing(source, "OpAccessChain", "vsharp %uint_0 %uint_1"),
+            "merged emulated mesh stage does not read its table address");
+      for (const uint32_t dword :
+           {PushData::MeshEmulationVertexAddressDword, PushData::MeshEmulationIndexAddressDword,
+            PushData::MeshEmulationGroupCountDword}) {
+        const auto operand = "vsharp %uint_0 %uint_" + std::to_string(dword);
+        Check(!SpirvSourceHasInstructionUsing(source, "OpAccessChain", operand.c_str()),
+              "merged emulated mesh stage reads push data its draw's record replaces");
+      }
+      Check(SpirvInstructionOpcodeCount(merged.spirv, spv::OpUDiv) >= 1u,
+            "merged emulated mesh stage does not map its workgroup to a draw");
+    }
+  }
+  mesh.merge = false;
+
   // Record layout: position, three parameters, layer, clip 0/3, cull 1/2.
   options.device_features.mesh_shader = false;
   const auto emulated =

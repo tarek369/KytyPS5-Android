@@ -12,6 +12,7 @@
 #include "graphics/host_gpu/rangeSet.h"
 #include "graphics/host_gpu/renderer/cache/faultManager.h"
 #include "graphics/host_gpu/renderer/cache/meshEmulationRing.h"
+#include "graphics/host_gpu/renderer/cache/meshMergeTable.h"
 #include "graphics/host_gpu/renderer/cache/multiLevelPageTable.h"
 #include "graphics/host_gpu/renderer/cache/streamBuffer.h"
 #include "graphics/host_gpu/renderer/pipeline/walkReader.h"
@@ -96,6 +97,8 @@ public:
 	}
 	// Mesh emulation output ring, created on the first emulated mesh draw.
 	[[nodiscard]] MeshEmulationRing& GetMeshEmulationRing();
+	// KYTY_MESH_MERGE: the per-dispatch tables of merged emulated mesh draws.
+	[[nodiscard]] MeshMergeTable& GetMeshMergeTable();
 	// Device-loss diagnostics: logs the buffers containing or near each address.
 	void DescribeFaultAddresses(std::span<const uint64_t> addresses) const;
 	// KYTY_MESH_BOUNDS: logs the emulated mesh stage's recorded violations (GPU fatal hook).
@@ -285,6 +288,7 @@ private:
 	StreamBuffer                                      m_download_buffer;
 	StreamBuffer                                      m_device_buffer;
 	std::unique_ptr<MeshEmulationRing>                m_mesh_emulation_ring;
+	std::unique_ptr<MeshMergeTable>                   m_mesh_merge_table;
 	std::unique_ptr<MeshEmulationRing>                m_indirect_draw_ring;
 	std::array<StreamCopy, 1u << STREAM_COPY_BITS>    m_stream_copies {};
 	std::atomic<uint64_t>                             m_draw_window {0};

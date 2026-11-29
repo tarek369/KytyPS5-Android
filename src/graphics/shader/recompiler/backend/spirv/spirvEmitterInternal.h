@@ -145,6 +145,15 @@ struct EmitterState {
 	uint32_t                                         gds_variable            = 0;
 	uint32_t                                         gds_length              = 0;
 	uint32_t                                         push_constant_variable  = 0;
+	// KYTY_MESH_MERGE (MeshMerged): the dispatch's table (a PhysicalWords block id, 0 until
+	// EmitMeshMergeSetup), the dword index of this workgroup's draw record in it, the workgroup's
+	// ids within the draw and the draw's workgroup counts.
+	uint32_t                                         mesh_merge_record       = 0;
+	uint32_t                                         mesh_merge_base         = 0;
+	uint32_t                                         mesh_merge_global       = 0; // the dispatch's workgroup index
+	uint32_t                                         mesh_merge_srt_base     = 0; // the draw's flattened SRT offset (dwords), 0 = none
+	std::array<uint32_t, 2>                          mesh_merge_group {};
+	std::array<uint32_t, 2>                          mesh_merge_group_count {};
 	uint32_t                                         shader_data_storage_variable = 0;
 	uint32_t                                         flattened_srt_variable  = 0;
 	spv::StorageClass                                lds_storage_class = spv::StorageClassFunction;
@@ -357,6 +366,22 @@ inline bool MeshIndirectRecord(const EmitterState& state) {
 
 // Loads a dword of that record.
 uint32_t EmitMeshIndirectRecordLoad(EmitterState& state, uint32_t dword);
+
+// KYTY_MESH_MERGE: one dispatch serves several draws (IR::MeshMerge*); push data reads come from
+// the draw's table record and the workgroup ids are the draw's own.
+inline bool MeshMerged(const EmitterState& state) {
+	return MeshEmulated(state) && state.input_info.vertex != nullptr &&
+	       state.input_info.vertex->mesh.merge && !state.input_info.vertex->indirect.enabled;
+}
+
+// In the function prologue: finds the workgroup's draw and record, returns at once for a workgroup
+// past the last draw. Sets state.mesh_merge_*.
+void EmitMeshMergeSetup(EmitterState& state);
+
+// Loads dword `index` (an id) of the draw's record, in place of a push constant read.
+uint32_t EmitMeshMergeRecordLoad(EmitterState& state, uint32_t index);
+// A flattened SRT dword index, rebased to the draw's constants in a merged dispatch.
+uint32_t EmitFlattenedSrtIndex(EmitterState& state, uint32_t index);
 
 // KYTY_MESH_BOUNDS=1 (graphics/shader/meshBoundsCheck.h): the emulated mesh compute stage checks
 // its ring stores and guest-memory pages.

@@ -164,6 +164,15 @@ const InputBinding* InputBindingForParameter(const EmitterState& state, uint32_t
 }
 
 uint32_t EmitInputComponentU32(EmitterState& state, IR::StageInputKind kind, uint32_t component) {
+	if (state.mesh_merge_record != 0 && component < 3u &&
+	    (kind == IR::StageInputKind::WorkgroupId || kind == IR::StageInputKind::NumWorkgroups)) {
+		// KYTY_MESH_MERGE: the draw's own workgroup grid, not the shared dispatch's.
+		const bool ids = kind == IR::StageInputKind::WorkgroupId;
+		if (component >= 2u) {
+			return ConstantU32(state, ids ? 0u : 1u);
+		}
+		return ids ? state.mesh_merge_group[component] : state.mesh_merge_group_count[component];
+	}
 	const auto variable = InputVariableForKind(state, kind);
 	if (variable == 0) {
 		return ConstantU32(state, 0);

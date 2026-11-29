@@ -47,11 +47,14 @@ struct PreparedBindings {
 	// become stale and need resolving again when bindings are rebound.
 	std::vector<BufferSource>             buffer_sources;
 	std::vector<vk::DescriptorBufferInfo> buffers;
+	// Size of the host buffer behind each storage slot (KYTY_MESH_MERGE binds it whole).
+	std::vector<uint64_t>                 buffer_capacity;
 	std::vector<TextureBinding>           images;
 	std::vector<ImageSource>              image_sources;
 	std::vector<vk::Sampler>              samplers;
 	vk::DescriptorBufferInfo              gds {nullptr, 0, VK_WHOLE_SIZE};
 	vk::DescriptorBufferInfo              flattened_srt;
+	uint64_t                              flattened_srt_capacity = 0; // its host buffer's size
 	vk::DescriptorBufferInfo              shader_data_buffer;
 	vk::DescriptorBufferInfo              shared_memory;
 	std::vector<uint32_t>                 shader_data;

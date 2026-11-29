@@ -144,6 +144,11 @@ public:
 	[[nodiscard]] bool IsRendering() const noexcept { return m_rendering; }
 	// Counts render passes; Image::pass_serial records the last pass that used an image.
 	[[nodiscard]] uint64_t PassSerial() const noexcept { return m_pass_serial; }
+	// What a KYTY_MESH_MERGE batch checks: a count of the primary-buffer commands recorded since
+	// that could feed a dispatch recorded earlier (ending a pass, whether or not one was open, for
+	// any reason but the next draw's different attachments or an image barrier; command buffer
+	// ends). Image barriers are tracked per image instead (Image::barrier_stamp).
+	[[nodiscard]] uint64_t PrimaryEpoch() const noexcept { return m_primary_epoch; }
 	[[nodiscard]] uint32_t PassDraws() const noexcept { return m_pass_draws; }
 	// Whether an image barrier for an image the open pass does not use may be recorded on the
 	// primary buffer ahead of the pass (deferred passes and --layout-mode >= 2).
@@ -221,6 +226,7 @@ private:
 	mutable uint32_t    m_pass_draws   = 0;
 	mutable uint64_t    m_pass_indices = 0;
 	mutable uint64_t    m_pass_serial  = 0;
+	mutable uint64_t    m_primary_epoch = 0;
 	bool                m_hoist_barriers = false;
 	GpuTimer&           m_timer;
 	HW::Context*        m_registers   = nullptr;
@@ -350,6 +356,15 @@ private:
 	                                                    PreparedBindings&            mesh_bindings,
 	                                                    std::span<const uint32_t>    draw_data,
 	                                                    uint32_t groups, uint32_t instances);
+	// KYTY_MESH_MERGE: RecordEmulatedMesh for a pipeline whose compute stage reads a per-draw table
+	// record (ShaderMeshInputInfo::merge). The draw joins the dispatch recorded for the previous
+	// one when it can, else records a new dispatch that later draws may join.
+	[[nodiscard]] EmulatedMeshDraw RecordMergedMesh(CommandBuffer&               buffer,
+	                                                const ShaderVertexInputInfo& mesh_input,
+	                                                const ShaderProgram&         mesh_program,
+	                                                PreparedBindings&            mesh_bindings,
+	                                                std::span<const uint32_t>    draw_data,
+	                                                uint32_t groups, uint32_t instances);
 	[[nodiscard]] EmulatedMeshDraw RecordEmulatedMesh(CommandBuffer&               buffer,
 	                                                  const ShaderVertexInputInfo& mesh_input,
 	                                                  const ShaderProgram&         mesh_program,
@@ -401,6 +416,34 @@ private:
 		uint64_t size;
 		bool     buffer;
 	};
+	// KYTY_MESH_MERGE: the dispatch the next emulated mesh draw may still join. It was recorded for
+	// an earlier draw of the same command buffer, with room for `capacity` draws in its table
+	// slot; the draws' records are written when they arrive.
+	// The part of a uniform buffer a merged dispatch binds (descriptor offset and range).
+	struct BufferWindow {
+		vk::Buffer     buffer = nullptr;
+		vk::DeviceSize base   = 0;
+		vk::DeviceSize range  = 0;
+	};
+	struct MeshMergeBatch {
+		bool                     open = false;
+		const CommandBuffer*     buffer = nullptr;
+		uint64_t                 epoch = 0;   // CommandBuffer::PrimaryEpoch when recorded
+		uint64_t                 image_stamp = 0; // Image::barrier_stamp of the images it reads
+		uint64_t                 tick = 0;
+		uint64_t                 program_id = 0;
+		vk::Buffer               ring_buffer = nullptr;
+		MeshMergeTable::Slot     slot;
+		std::vector<uint64_t>    bindings;    // descriptor writes the dispatch was recorded with
+		uint32_t                 count = 0;           // draws in the table
+		uint32_t                 capacity = 0;        // draws it takes
+		uint32_t                 total = 0;           // workgroups of those draws
+		uint32_t                 group_capacity = 0;  // workgroups the dispatch was recorded with
+		bool                     full = false;        // a draw was refused for lack of room
+		std::vector<BufferWindow> uniform_windows;    // per uniform buffer slot
+	};
+	MeshMergeBatch                        m_mesh_merge;
+	uint32_t                              m_mesh_merge_capacity = 8; // workgroups the next dispatch reserves
 	std::vector<WrittenRange>             m_written_ranges;
 	std::vector<uint64_t>                 m_written_max_end;
 	std::vector<vk::DescriptorImageInfo>  m_descriptor_images;

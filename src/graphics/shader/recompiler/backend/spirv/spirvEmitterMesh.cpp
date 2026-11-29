@@ -40,7 +40,7 @@ uint32_t MeshOutputType(EmitterState& state, IR::StageOutputKind kind) {
 	}
 }
 
-uint32_t MeshPushDword(EmitterState& state, uint32_t dword) {
+uint32_t MeshRawPushDword(EmitterState& state, uint32_t dword) {
 	const auto pointer = state.builder.AllocateId();
 	state.builder.AddFunction(spv::OpAccessChain, TypePushConstantElementPointer(state), pointer,
 	                          state.push_constant_variable, ConstantU32(state, 0),
@@ -48,6 +48,13 @@ uint32_t MeshPushDword(EmitterState& state, uint32_t dword) {
 	const auto value = state.builder.AllocateId();
 	state.builder.AddFunction(spv::OpLoad, TypeU32(state), value, pointer);
 	return value;
+}
+
+uint32_t MeshPushDword(EmitterState& state, uint32_t dword) {
+	if (state.mesh_merge_record != 0) {
+		return EmitMeshMergeRecordLoad(state, ConstantU32(state, dword));
+	}
+	return MeshRawPushDword(state, dword);
 }
 
 // A uint32 array at a buffer device address (a u64 id).
@@ -426,6 +433,79 @@ void EmitMeshBoundsViolation(EmitterState& state, uint32_t kind, uint32_t value,
 	});
 }
 
+namespace {
+
+uint32_t LoadPhysicalWord(EmitterState& state, uint32_t words, uint32_t index) {
+	const auto pointer = state.builder.AllocateId();
+	state.builder.AddFunction(spv::OpAccessChain, TypePhysicalU32Pointer(state), pointer, words,
+	                          ConstantU32(state, 0), index);
+	const auto value = state.builder.AllocateId();
+	state.builder.AddFunction(spv::OpLoad, TypeU32(state), value, pointer,
+	                          spv::MemoryAccessAlignedMask, static_cast<uint32_t>(sizeof(uint32_t)));
+	return value;
+}
+
+} // namespace
+
+uint32_t EmitMeshMergeRecordLoad(EmitterState& state, uint32_t index) {
+	return LoadPhysicalWord(state, state.mesh_merge_record,
+	                        EmitAddU32(state, state.mesh_merge_base, index));
+}
+
+void EmitMeshMergeSetup(EmitterState& state) {
+	EXIT_IF(state.mesh_merge_record != 0);
+	const auto table = PhysicalWords(state, PackU64(state, MeshRawPushDword(state, 0),
+	                                                MeshRawPushDword(state, 1)));
+	const auto u32   = [&](uint32_t value) { return ConstantU32(state, value); };
+	const auto load  = [&](uint32_t index) { return LoadPhysicalWord(state, table, index); };
+	const auto count  = load(u32(IR::MeshMergeCountDword));
+	const auto total  = load(u32(IR::MeshMergeTotalDword));
+	const auto global = EmitInputComponentU32(state, IR::StageInputKind::WorkgroupId, 0);
+	// The dispatch was recorded before the last draw joined it: surplus workgroups do nothing.
+	const auto surplus = Binary(state, spv::OpUGreaterThanEqual, TypeBool(state), global, total);
+	const auto leave   = state.builder.AllocateId();
+	const auto merge   = state.builder.AllocateId();
+	state.builder.AddFunction(spv::OpSelectionMerge, merge, spv::SelectionControlMaskNone);
+	state.builder.AddFunction(spv::OpBranchConditional, surplus, leave, merge);
+	EmitLabel(state, leave);
+	state.builder.AddFunction(spv::OpReturn);
+	EmitLabel(state, merge);
+	// The draw: how many of the first `count` draws end at or before this workgroup.
+	uint32_t draw = u32(0);
+	for (uint32_t step = 32; step != 0; step >>= 1u) {
+		const auto candidate = EmitAddU32(state, draw, u32(step));
+		const auto in_range  = Binary(state, spv::OpULessThanEqual, TypeBool(state), candidate, count);
+		const auto ends      = load(EmitAddU32(state, candidate, u32(IR::MeshMergeEndsDword - 1u)));
+		const auto passed    = Binary(state, spv::OpULessThanEqual, TypeBool(state), ends, global);
+		draw = Select(state, TypeU32(state),
+		              Binary(state, spv::OpLogicalAnd, TypeBool(state), in_range, passed), candidate,
+		              draw);
+	}
+	const auto first = Binary(state, spv::OpIEqual, TypeBool(state), draw, u32(0));
+	const auto start = Select(
+	    state, TypeU32(state), first, u32(0),
+	    load(Select(state, TypeU32(state), first, u32(0),
+	                EmitAddU32(state, draw, u32(IR::MeshMergeEndsDword - 1u)))));
+	const auto end   = load(EmitAddU32(state, draw, u32(IR::MeshMergeEndsDword)));
+	state.mesh_merge_record = table;
+	state.mesh_merge_base   = EmitAddU32(
+	    state, u32(IR::MeshMergeHeaderBytes / 4u),
+	    EmitBinaryU32(state, spv::OpIMul, draw, u32(IR::MeshMergeRecordDwords)));
+	// The draw's own grid: its record holds the workgroup count along x.
+	const auto groups_x = EmitMeshMergeRecordLoad(
+	    state, u32(IR::PushData::MeshEmulationGroupCountDword));
+	const auto local = EmitBinaryU32(state, spv::OpISub, global, start);
+	state.mesh_merge_group[0]       = EmitBinaryU32(state, spv::OpUMod, local, groups_x);
+	state.mesh_merge_group[1]       = EmitBinaryU32(state, spv::OpUDiv, local, groups_x);
+	state.mesh_merge_group_count[0] = groups_x;
+	state.mesh_merge_group_count[1] =
+	    EmitBinaryU32(state, spv::OpUDiv, EmitBinaryU32(state, spv::OpISub, end, start), groups_x);
+	state.mesh_merge_global = global;
+	if (const auto srt = IR::MeshMergeSrtDword(state.program.bindings); srt != IR::PushData::NoStart) {
+		state.mesh_merge_srt_base = EmitMeshMergeRecordLoad(state, u32(srt));
+	}
+}
+
 uint32_t EmitMeshIndirectRecordLoad(EmitterState& state, uint32_t dword) {
 	const auto record  = MeshEmulationBuffer(state, 0);
 	const auto pointer = state.builder.AllocateId();
@@ -595,6 +675,12 @@ void EmitMeshEntryPoint(EmitterState& state) {
 	state.builder.AddFunction(spv::OpFunction, TypeVoid(state), state.main_func,
 	                          spv::FunctionControlMaskNone, TypeFunction(state));
 	EmitLabel(state, state.builder.AllocateId());
+	if (MeshMerged(state)) {
+		// The guest function found the draw for itself; ids do not cross functions. Surplus
+		// workgroups leave before anything runs (the table's records past the last draw are stale).
+		state.mesh_merge_record = 0;
+		EmitMeshMergeSetup(state);
+	}
 	if (MeshEmulated(state) && MeshDefinedOutputs()) {
 		EmitMeshEmulationDefaults(state);
 	}
