@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace Loader::GuestPoke {
@@ -35,6 +36,10 @@ void InstallKernelAccess();
 // Lines go to stderr as "[poke] ..."; the emulator also routes them to its log.
 void SetLogSink(void (*sink)(const char* line));
 void Log(const char* format, ...) __attribute__((format(printf, 1, 2)));
+
+// Memory the loader owns outside the guest backing store (the game module's readable segments):
+// readable directly, never writable here (load-time patches own the code and static data).
+void SetDirectReadRanges(std::vector<std::pair<uint64_t, uint64_t>> ranges); // (address, size)
 
 constexpr uint64_t kMinAddress     = 0x10000;
 constexpr uint64_t kMaxAddress     = 0xFC00000000ull; // end of the PS5 user address space

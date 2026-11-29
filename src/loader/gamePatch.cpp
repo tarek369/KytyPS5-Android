@@ -211,6 +211,15 @@ std::vector<PatternScan::Region> BuildRegions(const Program& program) {
 	return regions;
 }
 
+// The module's readable segments, so chains and scans can start from the game's static data.
+void RegisterModuleRanges(const Program& program) {
+	std::vector<std::pair<uint64_t, uint64_t>> ranges;
+	for (const auto& region: BuildRegions(program)) {
+		ranges.emplace_back(program.base_vaddr + region.va, region.size);
+	}
+	GuestPoke::SetDirectReadRanges(std::move(ranges));
+}
+
 void FlushWritten(const Program& program, uint64_t va, size_t size) {
 	if (!Common::VirtualMemory::FlushInstructionCache(program.base_vaddr + va, size)) {
 		LOGF("Game patch: could not flush the instruction cache at +0x%llx\n",
@@ -334,6 +343,13 @@ bool Apply(const std::filesystem::path& plan_path, Program* main_program,
 	}
 	LOGF("Game cheat: waiting for the matching module\n");
 	return true;
+}
+
+void RegisterGuestRanges(Program* main_program) {
+	if (main_program != nullptr) {
+		GuestPoke::InstallKernelAccess();
+		RegisterModuleRanges(*main_program);
+	}
 }
 
 bool ApplyPending(Program* program) {

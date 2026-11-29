@@ -14,6 +14,18 @@ constexpr uint64_t kPage      = 0x4000; // the guest page size (the backing tabl
 constexpr uint64_t kScanChunk = 0x100000;
 
 MemoryAccess g_access;
+std::vector<std::pair<uint64_t, uint64_t>> g_direct; // module segments, readable in place
+
+// A read that may be served from the module image or from the backing store.
+bool RawRead(uint64_t vaddr, void* data, uint64_t size) {
+	for (const auto& [begin, length]: g_direct) {
+		if (vaddr >= begin && vaddr - begin < length && size <= length - (vaddr - begin)) {
+			std::memcpy(data, reinterpret_cast<const void*>(vaddr), size);
+			return true;
+		}
+	}
+	return g_access.read != nullptr && g_access.read(vaddr, data, size);
+}
 void (*g_sink)(const char*) = nullptr;
 
 // Calls [visit](address, bytes, count) for the readable parts of [lo, hi): megabyte chunks, or
@@ -27,12 +39,12 @@ uint64_t ForEachPiece(uint64_t lo, uint64_t hi, size_t extra, Visit&& visit) {
 	uint64_t             readable = 0;
 	auto try_piece = [&](uint64_t at, uint64_t count) {
 		const auto with_extra = count + extra;
-		if (at + with_extra <= kMaxAddress && g_access.read(at, buffer.data(), with_extra)) {
+		if (at + with_extra <= kMaxAddress && RawRead(at, buffer.data(), with_extra)) {
 			visit(at, buffer.data(), count, with_extra);
 			readable += count;
 			return true;
 		}
-		if (g_access.read(at, buffer.data(), count)) {
+		if (RawRead(at, buffer.data(), count)) {
 			visit(at, buffer.data(), count, count);
 			readable += count;
 			return true;
@@ -57,6 +69,10 @@ void SetMemoryAccess(const MemoryAccess& access) {
 	g_access = access;
 }
 
+void SetDirectReadRanges(std::vector<std::pair<uint64_t, uint64_t>> ranges) {
+	g_direct = std::move(ranges);
+}
+
 void SetLogSink(void (*sink)(const char* line)) {
 	g_sink = sink;
 }
@@ -78,8 +94,7 @@ bool ValidRange(uint64_t vaddr, uint64_t size) {
 }
 
 bool Read(uint64_t vaddr, void* data, uint64_t size) {
-	return g_access.read != nullptr && data != nullptr && ValidRange(vaddr, size) &&
-	       g_access.read(vaddr, data, size);
+	return data != nullptr && ValidRange(vaddr, size) && RawRead(vaddr, data, size);
 }
 
 bool Write(uint64_t vaddr, const void* data, uint64_t size) {
@@ -137,7 +152,7 @@ std::vector<uint64_t> Scan(const PatternScan::Pattern& pattern, uint64_t lo, uin
 	if (bytes_scanned != nullptr) {
 		*bytes_scanned = 0;
 	}
-	if (pattern.Size() == 0 || g_access.read == nullptr || lo < kMinAddress || hi > kMaxAddress ||
+	if (pattern.Size() == 0 || lo < kMinAddress || hi > kMaxAddress ||
 	    lo >= hi || max_hits == 0) {
 		return hits;
 	}
@@ -163,8 +178,7 @@ std::vector<uint64_t> Scan(const PatternScan::Pattern& pattern, uint64_t lo, uin
 std::vector<uint64_t> PointerScan(uint64_t value_lo, uint64_t value_hi, uint64_t lo, uint64_t hi,
                                   size_t max_hits) {
 	std::vector<uint64_t> hits;
-	if (g_access.read == nullptr || lo < kMinAddress || hi > kMaxAddress || lo >= hi ||
-	    max_hits == 0) {
+	if (lo < kMinAddress || hi > kMaxAddress || lo >= hi || max_hits == 0) {
 		return hits;
 	}
 	lo = (lo + 7) & ~uint64_t {7};

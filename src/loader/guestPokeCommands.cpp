@@ -78,6 +78,22 @@ std::string Hex(uint64_t value) {
 	return text;
 }
 
+// Full hit lists (the log shows only the first few): "_poke_out.txt" in the working directory,
+// one "address value" line per hit (value = the 8 bytes there, for pointer scans).
+void DumpHits(const std::vector<uint64_t>& hits) {
+	std::FILE* file = std::fopen("_poke_out.txt", "w");
+	if (file == nullptr) {
+		return;
+	}
+	for (const auto hit: hits) {
+		uint64_t value = 0;
+		Read(hit, &value, sizeof(value));
+		std::fprintf(file, "%llx %llx\n", static_cast<unsigned long long>(hit),
+		             static_cast<unsigned long long>(value));
+	}
+	std::fclose(file);
+}
+
 void Peek(const std::vector<std::string>& words, std::vector<std::string>* out) {
 	uint64_t address = 0;
 	uint64_t length  = 64;
@@ -194,6 +210,7 @@ void ScanCommand(const std::vector<std::string>& words, std::vector<std::string>
 		line += " " + Hex(hits[index]);
 	}
 	Emit(out, line);
+	DumpHits(hits);
 	size_t written = 0;
 	for (const auto& [offset, patch]: args.writes) {
 		for (const auto hit: hits) {
@@ -225,6 +242,7 @@ void PointerScanCommand(const std::vector<std::string>& words, std::vector<std::
 		return;
 	}
 	const auto hits = PointerScan(value_lo, value_hi, lo, hi, max_hits);
+	DumpHits(hits);
 	std::string line = "ptrscan: " + std::to_string(hits.size()) + " hit(s):";
 	for (size_t index = 0; index < hits.size() && index < kLoggedHits; index++) {
 		line += " " + Hex(hits[index]);
