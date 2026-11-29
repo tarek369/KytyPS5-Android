@@ -8,7 +8,8 @@
     "env": {
       "KYTY_GAME_SPEED": "1",
       "KYTY_FRAMEGEN": "1",
-      "KYTY_MESH_MERGE": "1"
+      "KYTY_MESH_MERGE": "1",
+      "KYTY_GPU_FAN_WORKERS": "3"
     },
     "gamePatch": "astro_r720.json",
     "preferredGpuDriver": "turnip-gen8-v37"
