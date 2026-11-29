@@ -683,6 +683,18 @@ target_compile_definitions(game_patch_tests PRIVATE
 	KYTY_ASTRO_PRESETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/android/app/src/main/assets/presets/PPSA21567"
 	KYTY_PRESETS_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/android/app/src/main/assets/presets")
 
+# Guest memory poke / scan / chain / runtime patcher, against a fake address space.
+add_executable(guest_poke_tests EXCLUDE_FROM_ALL
+	"${KYTY_TESTS_DIR}/GuestPokeTests.cpp"
+	"${KYTY_SOURCE_DIR}/loader/guestPoke.cpp"
+	"${KYTY_SOURCE_DIR}/loader/guestRuntimePatcher.cpp"
+	"${KYTY_SOURCE_DIR}/loader/guestPokeCommands.cpp"
+	"${KYTY_SOURCE_DIR}/loader/patternScan.cpp"
+	"${KYTY_SOURCE_DIR}/loader/gamePatchPlan.cpp"
+)
+target_link_libraries(guest_poke_tests nlohmann_json::nlohmann_json)
+target_include_directories(guest_poke_tests PRIVATE ${inc_headers})
+
 add_executable(fan_auto_policy_tests EXCLUDE_FROM_ALL "${KYTY_TESTS_DIR}/FanAutoPolicyTests.cpp")
 target_include_directories(fan_auto_policy_tests PRIVATE ${inc_headers})
 add_executable(half_rate_tiles_tests EXCLUDE_FROM_ALL "${KYTY_TESTS_DIR}/HalfRateTilesTests.cpp")

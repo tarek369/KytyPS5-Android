@@ -8,6 +8,7 @@
 #include "loader/astroPatches.h"
 #include "loader/elf.h"
 #include "loader/gamePatchPlan.h"
+#include "loader/guestPoke.h"
 #include "loader/patternScan.h"
 #include "loader/runtimeLinker.h"
 #include "loader/systemContent.h"
@@ -34,6 +35,7 @@ std::unique_ptr<Plan>   g_pending_plan;
 std::vector<uint64_t>   g_applied_cave_pages;
 std::set<std::string>   g_applied_builtins;
 std::atomic<uint64_t>   g_game_step_address {0};
+GuestPoke::RuntimePatcher g_runtime_patcher;
 
 bool Fail(std::string* error, std::string message) {
 	*error = std::move(message);
@@ -313,6 +315,10 @@ bool Apply(const std::filesystem::path& plan_path, Program* main_program,
 		return false;
 	}
 	ApplyPatternMods(plan, *main_program);
+	if (!plan.runtime_patches.empty()) {
+		GuestPoke::InstallKernelAccess();
+		g_runtime_patcher.Start(plan.runtime_patches, main_program->base_vaddr);
+	}
 	if (plan.writes.empty()) {
 		return true;
 	}
@@ -381,6 +387,7 @@ uint64_t GameStepAddress() {
 }
 
 void Clear() {
+	g_runtime_patcher.Stop();
 	g_game_step_address.store(0);
 	g_applied_builtins.clear();
 	if (g_pending_plan != nullptr) {

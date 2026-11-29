@@ -28,6 +28,14 @@
 //                         to fix Astro") on a tablet with on-screen controls
 //   pad=<script>          timed left stick + buttons (libs/padScript.h), starting when the file
 //                         changes, e.g. pad=3000:128,0;400:128,0,cross;2000:128,0
+//   peek=<hexaddr> [hexlen]
+//   poke=<hexaddr> <hexbytes, ?? keeps the byte> [expect=<hexbytes>]
+//   scan=<hexpattern, ?? any> [lo=hex] [hi=hex] [align=hex] [max=hex] [w=<+-hexoffset>:<hexbytes>]...
+//                         guest memory experiments (loader/guestPoke.h), run on a worker thread when
+//                         the file changes; results go to the log as "[poke] ...". scan= logs hit
+//                         count, time and addresses and, with w=, writes at each hit + offset
+//   ptrscan=<hexvaluelo> <hexvaluehi> [lo=hex] [hi=hex] [max=hex]
+//                         8-byte aligned words holding a value in the range (finds pointers to an object)
 //   <name>=<integer>      any other key with a decimal integer value, read with Int() (A/B
 //                         phases of CPU-side options, e.g. cpu_place=1)
 //
@@ -41,6 +49,8 @@ struct Snapshot {
 	bool                     draw_marks = false;
 	int                      shake_seconds = 0;
 	std::string              pad_script;
+	// peek / poke / scan / ptrscan commands (key, arguments), in file order.
+	std::vector<std::pair<std::string, std::string>> memory_commands;
 	// Other keys with integer values, in file order.
 	std::vector<std::pair<std::string, int64_t>> ints;
 };
