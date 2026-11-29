@@ -197,18 +197,6 @@ RenderExecutor::EmulatedMeshDraw RenderExecutor::RecordEmulatedMesh(
 	                          vk::PipelineStageFlagBits::eVertexInput |
 	                              vk::PipelineStageFlagBits::eVertexShader,
 	                          {}, 0, nullptr, 1, &written, 0, nullptr);
-	if (index_offset + sizes.index_bytes >= (16ull << 20u)) {
-		// Large reservations (diagnostic for the Astro Bot GPU hang): shape of the draw.
-		static std::atomic_uint32_t s_large_logged = 0;
-		if (s_large_logged.fetch_add(1, std::memory_order_relaxed) < 64) {
-			LOGF("[mesh-large] tick=%" PRIu64 " MS=0x%016" PRIx64 " groups=%ux%u vertex_bytes=%" PRIu64
-			     " indices=%u off=0x%" PRIx64 " reuse=%d indirect=%d\n",
-			     m_context.GetCommandScheduler().CurrentTick(),
-			     mesh_input.stage.program->shader_hash, groups, instances, sizes.vertex_bytes,
-			     sizes.index_count, output.offset, output.reuses_current ? 1 : 0,
-			     source.indirect != nullptr ? 1 : 0);
-		}
-	}
 	static std::atomic_uint32_t s_logged = 0;
 	if (s_logged.fetch_add(1, std::memory_order_relaxed) < 16) {
 		LOGF("Mesh emulation: MS=0x%016" PRIx64 " groups=%ux%u%s vertices=%" PRIu64
