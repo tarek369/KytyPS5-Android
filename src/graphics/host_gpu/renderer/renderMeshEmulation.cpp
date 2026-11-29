@@ -96,6 +96,7 @@ void AppendDescriptorSignature(std::vector<uint64_t>&                  out,
 enum class MergeMiss : uint8_t {
 	NoBatch, Buffer, Epoch, Program, Full, RingReuse, RingBuffer, Bindings, Writes, Count
 };
+
 // Most workgroups one merged dispatch is recorded with (the unused ones return at once).
 constexpr uint32_t kMaxMergeGroups = 1024;
 
@@ -105,11 +106,8 @@ constexpr std::array<const char*, static_cast<size_t>(MergeMiss::Count)> kMergeM
 
 // Diagnostics for MergeMiss::Bindings: which descriptor differs from the open batch's.
 void LogBindingsMiss(const std::vector<uint64_t>& old_words, const std::vector<uint64_t>& new_words,
-                     std::span<const vk::WriteDescriptorSet> writes, uint64_t hash) {
-	static std::atomic_uint32_t s_logged = 0;
-	if (s_logged.fetch_add(1, std::memory_order_relaxed) >= 60u) {
-		return;
-	}
+                     std::span<const vk::WriteDescriptorSet> writes, uint64_t hash,
+                     Common::PerfStats::Counter& detail) {
 	size_t diff = 0;
 	while (diff < old_words.size() && diff < new_words.size() && old_words[diff] == new_words[diff]) {
 		diff++;
@@ -120,6 +118,13 @@ void LogBindingsMiss(const std::vector<uint64_t>& old_words, const std::vector<u
 		const size_t width    = write.pBufferInfo != nullptr ? 3u : (write.pImageInfo != nullptr ? 3u : 0u);
 		const size_t end      = word + 1u + elements * width;
 		if (diff < end) {
+			if (write.descriptorType == vk::DescriptorType::eUniformBuffer) {
+				detail = Common::PerfStats::Counter::MergeMissBindingsUbo;
+			}
+			static std::atomic_uint32_t s_logged = 0;
+			if (s_logged.fetch_add(1, std::memory_order_relaxed) >= 60u) {
+				return;
+			}
 			const size_t element = diff > word ? (diff - word - 1u) / std::max<size_t>(width, 1u) : 0u;
 			const size_t field   = diff > word ? (diff - word - 1u) % std::max<size_t>(width, 1u) : 0u;
 			LOGF("[mesh-merge] MS=0x%016" PRIx64 " bindings differ at binding %u type %u element %zu "
@@ -135,7 +140,10 @@ void LogBindingsMiss(const std::vector<uint64_t>& old_words, const std::vector<u
 	     new_words.size());
 }
 
-void NoteMergeOutcome(bool joined, MergeMiss miss) {
+void NoteMergeOutcome(bool joined, MergeMiss miss, Common::PerfStats::Counter detail) {
+	if (!joined) {
+		Common::PerfStats::Count(detail);
+	}
 	static std::array<std::atomic_uint64_t, static_cast<size_t>(MergeMiss::Count)> misses {};
 	static std::atomic_uint64_t draws = 0, hits = 0;
 	if (joined) {
@@ -336,31 +344,45 @@ RenderExecutor::EmulatedMeshDraw RenderExecutor::RecordMergedMesh(
 			     writes ? 1 : 0);
 		}
 	}
+	using Common::PerfStats::Counter;
+	Counter detail = Counter::MergeMissOther;
 	const auto miss  = [&]() -> MergeMiss {
 		if (writes) return MergeMiss::Writes;
 		if (!batch.open) return MergeMiss::NoBatch;
 		if (batch.buffer != &buffer || batch.tick != m_context.GetCommandScheduler().CurrentTick())
-			return MergeMiss::Buffer;
+			return detail = Counter::MergeMissCmdbuf, MergeMiss::Buffer;
 		// Anything else recorded on the primary buffer since ended the pass first (and the
 		// table's later records would reach a dispatch that ran before its inputs were ready).
-		if (batch.epoch != buffer.PrimaryEpoch() || batch.image_stamp != image_stamp)
+		if (batch.epoch != buffer.PrimaryEpoch()) {
+			switch (buffer.LastEpochReason()) {
+				case PassEnd::Buffer:   detail = Counter::MergeMissEpochBuffer; break;
+				case PassEnd::Compute:  detail = Counter::MergeMissEpochCompute; break;
+				case PassEnd::ImageCopy: detail = Counter::MergeMissEpochImage; break;
+				case PassEnd::Submit:   detail = Counter::MergeMissEpochSubmit; break;
+				default:                detail = Counter::MergeMissEpochOther; break;
+			}
 			return MergeMiss::Epoch;
-		if (batch.program_id != mesh_program.id) return MergeMiss::Program;
+		}
+		if (batch.image_stamp != image_stamp) return detail = Counter::MergeMissStamp, MergeMiss::Epoch;
+		if (batch.program_id != mesh_program.id) return detail = Counter::MergeMissProgram, MergeMiss::Program;
 		if (batch.count >= batch.capacity || batch.total + per_draw > batch.group_capacity) {
 			batch.full = true;
+			detail = batch.count >= batch.capacity ? Counter::MergeMissFullDraws
+			                                       : Counter::MergeMissFullGroups;
 			return MergeMiss::Full;
 		}
 		if (output.reuses_current) return MergeMiss::RingReuse;
 		if (output.buffer != batch.ring_buffer) return MergeMiss::RingBuffer;
 		if (batch.bindings != signature) {
+			detail = Counter::MergeMissBindingsOther;
 			LogBindingsMiss(batch.bindings, signature, m_descriptor_writes,
-			                mesh_input.stage.program->shader_hash);
+			                mesh_input.stage.program->shader_hash, detail);
 			return MergeMiss::Bindings;
 		}
 		return MergeMiss::Count;
 	}();
 	const bool joined = miss == MergeMiss::Count;
-	NoteMergeOutcome(joined, miss);
+	NoteMergeOutcome(joined, miss, detail);
 	auto& table = m_context.GetBufferCache().GetMeshMergeTable();
 
 	if (joined) {
@@ -383,11 +405,13 @@ RenderExecutor::EmulatedMeshDraw RenderExecutor::RecordMergedMesh(
 		// Predict how many workgroups the next dispatch can serve: all of the last one's, and
 		// room for more when it filled up.
 		if (batch.open) {
+			const uint32_t floor = std::min(MeshMerge::GroupFloor(), kMaxMergeGroups);
 			m_mesh_merge_capacity = batch.full
 			                            ? std::min(std::max(m_mesh_merge_capacity * 2u, batch.total + 8u),
 			                                       kMaxMergeGroups)
 			                            : std::clamp(batch.total + batch.total / 8u + 1u, 2u,
 			                                         kMaxMergeGroups);
+			m_mesh_merge_capacity = std::max(m_mesh_merge_capacity, floor);
 		}
 		batch = {};
 		const auto& compute_limits =

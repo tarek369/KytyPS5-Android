@@ -83,6 +83,20 @@ enum class Counter : uint8_t {
 	MeshDispatches,   // emulated mesh stage compute dispatches (KYTY_MESH_MERGE: merged ones count once)
 	MeshMergedDraws,  // KYTY_MESH_MERGE: emulated mesh draws served by a dispatch recorded for an earlier draw
 	MeshIndices,      // indices drawn by emulated mesh draws
+	// KYTY_MESH_MERGE: why a draw started a new dispatch instead of joining the open one.
+	MergeMissCmdbuf,       // the open batch is on another command buffer / tick
+	MergeMissEpochBuffer,  // something else was recorded since: a buffer upload or download
+	MergeMissEpochCompute, // ...a compute dispatch
+	MergeMissEpochImage,   // ...an image copy/blit/clear
+	MergeMissEpochSubmit,  // ...a submit
+	MergeMissEpochOther,   // ...shader writes, other
+	MergeMissStamp,        // a barrier on an image the dispatch reads
+	MergeMissProgram,
+	MergeMissFullDraws,    // the table's draw count was reached
+	MergeMissFullGroups,   // the dispatch's workgroup capacity was reached
+	MergeMissBindingsUbo,  // descriptors differ: a uniform buffer window or buffer
+	MergeMissBindingsOther,
+	MergeMissOther,        // no batch, ring reuse or growth, writes
 	UploadBytes,      // CPU -> GPU buffer copies
 	ImageUploadBytes, // CPU -> GPU image copies
 	DownloadBytes,    // GPU -> CPU buffer copies

@@ -39,6 +39,17 @@ namespace Libs::Graphics::MeshMerge {
 	return value;
 }
 
+// KYTY_MESH_MERGE_FLOOR=<n>: a dispatch is never recorded with fewer workgroups than this (the
+// prediction from the previous batch may not shrink below it). Unused workgroups return at once.
+[[nodiscard]] inline uint32_t GroupFloor() {
+	static const uint32_t value = [] {
+		const char* text = std::getenv("KYTY_MESH_MERGE_FLOOR");
+		return text == nullptr || *text == '\0' ? 0u
+		                                        : static_cast<uint32_t>(std::strtoul(text, nullptr, 10));
+	}();
+	return value;
+}
+
 } // namespace Libs::Graphics::MeshMerge
 
 #endif // EMULATOR_SRC_GRAPHICS_HOST_GPU_RENDERER_MESHMERGE_H_
