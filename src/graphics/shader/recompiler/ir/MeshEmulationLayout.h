@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <span>
 #include <vector>
 
@@ -37,6 +39,16 @@ inline constexpr uint32_t MeshMergeCountDword        = 0;
 inline constexpr uint32_t MeshMergeTotalDword        = 1;
 inline constexpr uint32_t MeshMergeEndsDword         = 4;
 inline constexpr uint32_t MeshMergeMaxDraws          = 60;
+// The merge variant reads its constant buffers as storage buffers, bound whole with the draw's
+// offset in the record (default), instead of through 64 KiB uniform windows that draws of
+// different offsets often miss (KYTY_MESH_MERGE_UBO=uniform opts out).
+[[nodiscard]] inline bool MeshMergeUniformAsStorage() {
+	static const bool value = [] {
+		const char* text = std::getenv("KYTY_MESH_MERGE_UBO");
+		return text == nullptr || std::strcmp(text, "uniform") != 0;
+	}();
+	return value;
+}
 static_assert((MeshMergeEndsDword + MeshMergeMaxDraws) * sizeof(uint32_t) <= MeshMergeHeaderBytes);
 
 // Draws of one merged dispatch share their descriptors, but a draw's storage buffers sit at

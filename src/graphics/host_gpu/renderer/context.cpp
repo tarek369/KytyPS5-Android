@@ -262,7 +262,7 @@ void CommandBuffer::EndRendering(PassEnd reason) const {
 		case PassEnd::State: // only the next draw's attachments differ
 		case PassEnd::Attach:
 		case PassEnd::Transit: break; // image barriers: Image::barrier_stamp
-		default: m_primary_epoch++; break;
+		default: m_primary_epoch++; m_epoch_reason = reason; break;
 	}
 	if (!m_rendering) {
 		return;

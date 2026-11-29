@@ -399,6 +399,19 @@ std::string TakeWaitSummary(double seconds, uint64_t flips) {
 	std::string line = head;
 	{
 		const auto take = [&](Counter c) { return static_cast<double>(TakeCounter(c)) * per_frame; };
+		char merge[512];
+		std::snprintf(merge, sizeof(merge),
+		              " merge_miss: cmdbuf=%.1f epoch(buffer=%.1f compute=%.1f image=%.1f submit=%.1f "
+		              "other=%.1f) stamp=%.1f program=%.1f full(draws=%.1f groups=%.1f) "
+		              "bindings(ubo=%.1f other=%.1f) other=%.1f",
+		              take(Counter::MergeMissCmdbuf), take(Counter::MergeMissEpochBuffer),
+		              take(Counter::MergeMissEpochCompute), take(Counter::MergeMissEpochImage),
+		              take(Counter::MergeMissEpochSubmit), take(Counter::MergeMissEpochOther),
+		              take(Counter::MergeMissStamp), take(Counter::MergeMissProgram),
+		              take(Counter::MergeMissFullDraws), take(Counter::MergeMissFullGroups),
+		              take(Counter::MergeMissBindingsUbo), take(Counter::MergeMissBindingsOther),
+		              take(Counter::MergeMissOther));
+		line += merge;
 		char pipe[512];
 		std::snprintf(pipe, sizeof(pipe),
 		              " pipe: items=%.0f dma_items=%.0f srt_reads=%.0f drains: write=%.1f dma=%.1f "

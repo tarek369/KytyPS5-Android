@@ -149,6 +149,8 @@ public:
 	// any reason but the next draw's different attachments or an image barrier; command buffer
 	// ends). Image barriers are tracked per image instead (Image::barrier_stamp).
 	[[nodiscard]] uint64_t PrimaryEpoch() const noexcept { return m_primary_epoch; }
+	// Why the epoch last advanced (diagnostics).
+	[[nodiscard]] PassEnd LastEpochReason() const noexcept { return m_epoch_reason; }
 	[[nodiscard]] uint32_t PassDraws() const noexcept { return m_pass_draws; }
 	// Whether an image barrier for an image the open pass does not use may be recorded on the
 	// primary buffer ahead of the pass (deferred passes and --layout-mode >= 2).
@@ -227,6 +229,7 @@ private:
 	mutable uint64_t    m_pass_indices = 0;
 	mutable uint64_t    m_pass_serial  = 0;
 	mutable uint64_t    m_primary_epoch = 0;
+	mutable PassEnd     m_epoch_reason  = PassEnd::Other;
 	bool                m_hoist_barriers = false;
 	GpuTimer&           m_timer;
 	HW::Context*        m_registers   = nullptr;
