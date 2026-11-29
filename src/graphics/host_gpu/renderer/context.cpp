@@ -298,6 +298,10 @@ void CommandBuffer::OrderPassBeforeLaterWork() const {
 }
 
 void CommandBuffer::EndRendering(PassEnd reason) const {
+	if (m_rendering && m_suspendable) {
+		// The open instance carries SUSPENDING: it must be followed by a resuming one.
+		(void)SuspendRendering();
+	}
 	if (m_suspended) {
 		// Close the suspended pass with an empty resuming instance (the final store).
 		RecordBeginRendering(m_render_state, false, vk::RenderingFlagBits::eResuming);
