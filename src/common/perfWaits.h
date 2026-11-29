@@ -80,7 +80,8 @@ enum class Counter : uint8_t {
 	RenderPasses,     // vkCmdBeginRendering
 	Draws,
 	Dispatches,
-	MeshDispatches,   // emulated mesh stage compute dispatches
+	MeshDispatches,   // emulated mesh stage compute dispatches (KYTY_MESH_MERGE: merged ones count once)
+	MeshMergedDraws,  // KYTY_MESH_MERGE: emulated mesh draws served by a dispatch recorded for an earlier draw
 	MeshIndices,      // indices drawn by emulated mesh draws
 	UploadBytes,      // CPU -> GPU buffer copies
 	ImageUploadBytes, // CPU -> GPU image copies

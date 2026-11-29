@@ -123,12 +123,15 @@ static bool IsMultisampledTexture(Prospero::ImageType type) {
 
 static vk::DescriptorBufferInfo
 NativeStorageBuffer(RenderContext& context, const PreparedBindings::BufferSource& source,
-                    const ShaderRecompiler::IR::BufferResource& resource, uint32_t& buffer_offset) {
+                    const ShaderRecompiler::IR::BufferResource& resource, uint32_t& buffer_offset,
+                    uint64_t& capacity) {
 	buffer_offset = 0;
 
 	const auto& [address, size, id] = source;
 	if (address == 0 || size == 0) {
-		return {context.GetBufferCache().GetBuffer(NULL_BUFFER_ID).Handle(), 0, 16};
+		const auto& null_buffer = context.GetBufferCache().GetBuffer(NULL_BUFFER_ID);
+		capacity                = null_buffer.Size();
+		return {null_buffer.Handle(), 0, 16};
 	}
 	const auto& graphics  = context.GetGraphics();
 	const auto& limits    = graphics.GetPhysicalDeviceProperties().limits;
@@ -164,6 +167,7 @@ NativeStorageBuffer(RenderContext& context, const PreparedBindings::BufferSource
 			    "its end within the last 16 bytes return buffer memory instead of zero\n", size));
 		}
 	}
+	capacity = buffer->Size();
 	const vk::DescriptorBufferInfo result {buffer->Handle(), aligned_offset, size + adjustment};
 	if (resource.written) {
 		context.GetTextureCache().InvalidateMemoryFromGPU(address, size);
@@ -888,6 +892,7 @@ void RenderExecutor::RebindBuffers(PreparedBindings& prepared) {
 	EXIT_IF(prepared.buffer_sources.size() != layout.BufferSlotCount());
 
 	prepared.buffers.resize(layout.BufferSlotCount());
+	prepared.buffer_capacity.assign(layout.BufferSlotCount(), 0);
 	EXIT_IF(prepared.shader_data.size() != layout.ShaderDataDwords());
 	std::fill(prepared.shader_data.begin() + layout.memory_offset_dword,
 	          prepared.shader_data.end(), 0);
@@ -901,11 +906,14 @@ void RenderExecutor::RebindBuffers(PreparedBindings& prepared) {
 		if (index == UINT32_MAX) continue;
 		uint32_t buffer_offset = 0;
 		prepared.buffers[index] = NativeStorageBuffer(m_context, prepared.buffer_sources[index],
-		                                              resource, buffer_offset);
+		                                              resource, buffer_offset,
+		                                              prepared.buffer_capacity[index]);
 		pack_memory_offset(index, buffer_offset);
 	}
 	if (layout.descriptor_counts[static_cast<size_t>(BindingKind::FlattenedSrt)] != 0) {
 		prepared.flattened_srt = NativeUpload(m_context, snapshot.flattened_srt);
+		prepared.flattened_srt_capacity =
+		    m_context.GetBufferCache().GetUtilityBuffer(MemoryUsage::Stream).Size();
 	}
 	if (layout.descriptor_counts[static_cast<size_t>(BindingKind::ShaderData)] != 0) {
 		prepared.shader_data_buffer = NativeUpload(m_context, prepared.shader_data);

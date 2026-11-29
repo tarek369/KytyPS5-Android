@@ -17,6 +17,7 @@
 #include "graphics/host_gpu/graphicContext.h"
 #include "graphics/host_gpu/renderer/cache/bdaTableSize.h"
 #include "graphics/host_gpu/renderer/cache/meshEmulationRing.h"
+#include "graphics/host_gpu/renderer/cache/meshMergeTable.h"
 #include "graphics/host_gpu/renderer/cache/textureCache.h"
 #include "graphics/host_gpu/renderer/commandScheduler.h"
 #include "graphics/host_gpu/renderer/render.h"
@@ -697,6 +698,13 @@ MeshEmulationRing& BufferCache::GetMeshEmulationRing() {
 		    m_graphics, m_scheduler, MeshEmulationRing::ConfiguredInitialSize());
 	}
 	return *m_mesh_emulation_ring;
+}
+
+MeshMergeTable& BufferCache::GetMeshMergeTable() {
+	if (!m_mesh_merge_table) {
+		m_mesh_merge_table = std::make_unique<MeshMergeTable>(m_graphics, m_scheduler);
+	}
+	return *m_mesh_merge_table;
 }
 
 MeshEmulationRing& BufferCache::GetIndirectDrawRing() {

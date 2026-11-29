@@ -130,7 +130,10 @@ void CommandBuffer::BeginRendering(const RenderState& state) const {
 	}
 	EXIT_IF(state.width == 0 || state.height == 0 || state.num_layers == 0 ||
 	        state.num_color_attachments > RENDER_COLOR_ATTACHMENTS_MAX);
-	EndRendering(PassEnd::State);
+	if (m_rendering) {
+		// (Not unconditionally: opening a pass is not "something else recorded", PrimaryEpoch.)
+		EndRendering(PassEnd::State);
+	}
 	MarkGpu("misc");
 	if (DefersRenderPasses()) {
 		BeginPassBuffer(state);
@@ -255,6 +258,12 @@ void CommandBuffer::OrderPassBeforeLaterWork() const {
 }
 
 void CommandBuffer::EndRendering(PassEnd reason) const {
+	switch (reason) {
+		case PassEnd::State: // only the next draw's attachments differ
+		case PassEnd::Attach:
+		case PassEnd::Transit: break; // image barriers: Image::barrier_stamp
+		default: m_primary_epoch++; break;
+	}
 	if (!m_rendering) {
 		return;
 	}

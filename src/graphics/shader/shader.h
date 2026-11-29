@@ -105,6 +105,10 @@ struct ShaderMeshInputInfo: ShaderWorkgroupInputInfo {
 	// Run this mesh stage through the compute emulation even when the host has
 	// VK_EXT_mesh_shader (per-pipeline choice, see PipelineCache::GetGraphicsPrograms).
 	bool     emulated             = false;
+	// KYTY_MESH_MERGE: the emulated compute stage reads its push data (draw prefix, vertex and
+	// index addresses, shader data) from a per-draw record picked by the workgroup id, so one
+	// dispatch can serve several consecutive draws (renderMeshEmulation.cpp, MeshMergeTable).
+	bool     merge                = false;
 
 	[[nodiscard]] constexpr uint32_t InputPrimitiveSize() const {
 		switch (static_cast<Prospero::PrimitiveType>(input_primitive)) {

@@ -275,6 +275,8 @@ void Image::Transit(vk::ImageLayout destination_layout, vk::AccessFlags2 destina
 	if (barriers.empty()) {
 		return;
 	}
+	static std::atomic_uint64_t s_barrier_clock = 0;
+	barrier_stamp = s_barrier_clock.fetch_add(1, std::memory_order_relaxed) + 1u;
 	// With deferred render passes the primary buffer's commands run before the open pass, so a
 	// barrier for an image no draw of that pass uses need not split it.
 	if (m_scheduler.CanHoistBarrier(pass_serial)) {

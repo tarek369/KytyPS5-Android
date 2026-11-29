@@ -1,4 +1,5 @@
 #include "graphics/host_gpu/renderer/pipeline/pipelineCache.h"
+#include "graphics/host_gpu/renderer/meshMerge.h"
 #include "graphics/host_gpu/renderer/pipeline/shaderDiskCache.h"
 
 #include "graphics/host_gpu/renderer/image/renderScale.h"
@@ -1524,6 +1525,17 @@ static void CheckMeshEmulationLimits(const GraphicContext& graphics, ShaderMeshI
 	}
 }
 
+namespace {
+
+// KYTY_MESH_MERGE: emulated mesh stages dispatch through a per-dispatch table, except the
+// indirect ones (their fix-up pass sizes the dispatch) and fast launch.
+bool MeshMergeApplies(const ShaderVertexInputInfo& info) {
+	return MeshMerge::Enabled() && info.logical_stage == ShaderType::Mesh && info.mesh.emulated &&
+	       !info.mesh.fast_launch && !info.indirect.enabled;
+}
+
+} // namespace
+
 PipelineCache::GraphicsPrograms PipelineCache::GetGraphicsPrograms(
     const HW::VertexShaderInfo& vertex_regs, const HW::PixelShaderInfo& pixel_regs,
     const HW::ShaderRegisters& sh, const HW::Context& context, const HW::UserConfig& user_config,
@@ -1533,6 +1545,7 @@ PipelineCache::GraphicsPrograms PipelineCache::GetGraphicsPrograms(
 	const bool tess_active = user_config.GetPrimType() == Prospero::PrimitiveType::kPatch;
 	std::array<ShaderParams, 3> vertex_params;
 	vertex_info[0].mesh.emulated = false;
+	vertex_info[0].mesh.merge    = false;
 	if (tess_active) {
 		vertex_params = PrepareTessellationPrograms(vertex_regs, context, vertex_info);
 	} else {
@@ -1548,6 +1561,7 @@ PipelineCache::GraphicsPrograms PipelineCache::GetGraphicsPrograms(
 		     !stage_info.mesh.fast_launch)) {
 			vertex_info[0].indirect = indirect;
 		}
+		vertex_info[0].mesh.merge = MeshMergeApplies(vertex_info[0]);
 	}
 	const bool mesh_active = vertex_info[0].logical_stage == ShaderType::Mesh;
 	const bool object_primitive_id = context.HasObjectPrimitiveIdOutput();
@@ -1715,6 +1729,7 @@ PipelineCache::GraphicsPrograms PipelineCache::GetGraphicsPrograms(
 			if (!mesh_input.mesh.fast_launch) {
 				mesh_input.indirect = indirect;
 			}
+			mesh_input.mesh.merge = MeshMergeApplies(mesh_input);
 			CheckMeshEmulationLimits(m_graphics, mesh_input.mesh);
 			mesh_emulated          = true;
 			first_push_data_cursor = first_cursor();

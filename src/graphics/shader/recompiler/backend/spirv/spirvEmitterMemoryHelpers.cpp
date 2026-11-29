@@ -3,6 +3,9 @@
 namespace Libs::Graphics::ShaderRecompiler::Spirv::Emitter {
 
 uint32_t EmitPushDataLoad(EmitterState& state, uint32_t index) {
+	if (state.mesh_merge_record != 0) {
+		return EmitMeshMergeRecordLoad(state, index);
+	}
 	const auto pointer = state.builder.AllocateId();
 	const auto value   = state.builder.AllocateId();
 	state.builder.AddFunction(spv::OpAccessChain, TypePushConstantElementPointer(state),
@@ -38,9 +41,16 @@ uint32_t EmitBinaryU32(EmitterState& state, spv::Op opcode, uint32_t lhs, uint32
 	return ret;
 }
 
+uint32_t EmitFlattenedSrtIndex(EmitterState& state, uint32_t index) {
+	// KYTY_MESH_MERGE: the draw's constants start at its own offset of the shared upload buffer.
+	return state.mesh_merge_srt_base != 0 ? EmitAddU32(state, index, state.mesh_merge_srt_base)
+	                                      : index;
+}
+
 uint32_t EmitIndirectResourceIndex(EmitterState& state, uint32_t key, uint32_t mapping_offset,
                                    uint32_t search_iterations, uint32_t default_resource) {
 	const auto LoadMapping = [&](uint32_t index) {
+		index = EmitFlattenedSrtIndex(state, index);
 		const auto pointer = state.builder.AllocateId();
 		state.builder.AddFunction(spv::OpAccessChain, TypeStorageBufferElementPointer(state),
 		                          pointer, state.flattened_srt_variable, ConstantU32(state, 0),
@@ -133,6 +143,13 @@ uint32_t SharedIndirectBufferResource(const EmitterState& state, uint32_t resour
 	return representative;
 }
 
+// KYTY_MESH_MERGE: where the draw's record keeps its buffers' descriptor offsets (IR::MeshMergeOffsetDword),
+// NoStart when this is no merged mesh stage.
+static uint32_t MeshMergeOffsets(const EmitterState& state) {
+	return state.mesh_merge_record != 0 ? IR::MeshMergeOffsetDword(state.program.bindings)
+	                                    : IR::PushData::NoStart;
+}
+
 void EmitMemoryOffsets(EmitterState& state) {
 	const auto count = state.program.bindings.BufferSlotCount();
 	state.memory_byte_offsets.resize(count);
@@ -153,6 +170,11 @@ void EmitMemoryOffsets(EmitterState& state) {
 			if (dynamic_offsets[i + lane]) continue;
 			state.memory_byte_offsets[i + lane] = EmitNative<spv::OpBitFieldUExtract, IR::Type::U32>(
 			    state, word, ConstantU32(state, lane * 8u), ConstantU32(state, 8u));
+			if (const auto offsets = MeshMergeOffsets(state); offsets != IR::PushData::NoStart) {
+				state.memory_byte_offsets[i + lane] = EmitAddU32(
+				    state, state.memory_byte_offsets[i + lane],
+				    EmitMeshMergeRecordLoad(state, ConstantU32(state, offsets + i + lane)));
+			}
 		}
 	}
 }
@@ -246,6 +268,12 @@ MemoryResourceAccess PrepareStorageBufferResourceAccess(EmitterState& state,
 		    ConstantU32(state, 3));
 		access.byte_offset = EmitNative<spv::OpBitFieldUExtract, IR::Type::U32>(
 		    state, word, shift, ConstantU32(state, 8));
+		if (const auto offsets = MeshMergeOffsets(state); offsets != IR::PushData::NoStart) {
+			access.byte_offset = EmitAddU32(
+			    state, access.byte_offset,
+			    EmitMeshMergeRecordLoad(state, EmitAddU32(state, ConstantU32(state, offsets),
+			                                              array_index)));
+		}
 	} else {
 		access.byte_offset = state.memory_byte_offsets[static_index];
 	}

@@ -187,6 +187,9 @@ public:
 	size_t           lru_id             = 0;
 	// CommandBuffer::PassSerial() of the last render pass a draw used this image in.
 	uint64_t         pass_serial        = 0;
+	// Stamp of the last barrier Transit recorded for the image (a global clock; 0 = none): lets a
+	// KYTY_MESH_MERGE batch notice that an image its dispatch reads changed since.
+	uint64_t         barrier_stamp      = 0;
 	// --perf-stats [img-refresh]: what first made the guest bytes newer than the native image
 	// (CPU side) and what last marked them buffer-modified (GPU buffer writes). Diagnostic only.
 	RefreshCause::Source dirty_source  = RefreshCause::Source::New;
