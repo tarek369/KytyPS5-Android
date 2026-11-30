@@ -1267,6 +1267,38 @@ std::pair<Buffer*, uint64_t> BufferCache::ObtainBufferForImage(uint64_t vaddr, u
 	});
 }
 
+namespace {
+
+// KYTY_FILL_SKIP_SAME=1 (default off): CPU-path DMA fills/copies that would rewrite identical
+// bytes are skipped (see BufferCache::FillBuffer).
+bool FillSkipSameEnabled() {
+	static const bool enabled = [] {
+		const char* value = std::getenv("KYTY_FILL_SKIP_SAME");
+		return value != nullptr && std::strcmp(value, "1") == 0;
+	}();
+	return enabled;
+}
+
+bool RangeEqualsFill(const uint32_t* data, uint64_t dwords, uint32_t value) {
+	for (uint64_t i = 0; i < dwords; i++) {
+		if (data[i] != value) {
+			return false;
+		}
+	}
+	return true;
+}
+
+void NoteFillSkipped(uint64_t size) {
+	static std::atomic<uint64_t> count {0}, bytes {0};
+	bytes.fetch_add(size, std::memory_order_relaxed);
+	if ((count.fetch_add(1, std::memory_order_relaxed) & 255u) == 0) {
+		LOGF("[fill-skip-same] skipped %" PRIu64 " writes, %" PRIu64 " KiB\n", count.load(),
+		     bytes.load() >> 10u);
+	}
+}
+
+} // namespace
+
 void BufferCache::FillBuffer(uint64_t vaddr, uint64_t size, uint32_t value, bool is_gds) {
 	vaddr = Kernel::AddressFold::Fold(vaddr); // guest -> host (kernel/addressFold.h)
 	if ((vaddr & 3u) != 0 || size == 0 || (size & 3u) != 0 || size > UINT64_MAX - vaddr) {
@@ -1287,6 +1319,28 @@ void BufferCache::FillBuffer(uint64_t vaddr, uint64_t size, uint32_t value, bool
 		ImgUploadStats::NoteFill(vaddr, size, value, false);
 		// Access the guest mapping so write faults invalidate cached buffers and images.
 		auto* destination = reinterpret_cast<uint32_t*>(vaddr);
+		if (ImgUploadStats::Enabled() && size >= 0x10000) {
+			static std::atomic<uint64_t> n {0};
+			const auto                   k = n.fetch_add(1, std::memory_order_relaxed);
+			if (k >= 3000 && k < 3100) {
+				uint64_t diff = 0, first = ~0ull;
+				for (uint64_t i = 0; i < size / 4; i++) {
+					if (destination[i] != value) {
+						diff++;
+						first = std::min<uint64_t>(first, i * 4);
+					}
+				}
+				LOGF("[fill-write] addr=0x%010" PRIx64 " size=0x%" PRIx64 " value=0x%08x differing_dwords=%" PRIu64
+				     " first_off=0x%" PRIx64 "\n", vaddr, size, value, diff, first);
+			}
+		}
+		if (FillSkipSameEnabled() && RangeEqualsFill(destination, size / sizeof(uint32_t), value)) {
+			// A fill that rewrites the bytes already there changes nothing on hardware; without
+			// the write there is no fault, so images and buffers overlapping the range (a 256 KB
+			// zero fill on the head of a 48 MB volume) are not invalidated and re-uploaded.
+			NoteFillSkipped(size);
+			return;
+		}
 		{
 			const RefreshCause::CpuWriteScope tag(RefreshCause::Source::Fill);
 			std::fill(destination, destination + size / sizeof(uint32_t), value);
@@ -1320,6 +1374,13 @@ void BufferCache::CopyBuffer(uint64_t dst_vaddr, uint64_t src_vaddr, uint64_t si
 	}
 	if (src_memory && dst_memory && !IsRegionGpuModified(dst_vaddr, size) &&
 	    !IsRegionGpuModified(src_vaddr, size) && !m_texture_cache.FindImageFromRange(src_vaddr, size)) {
+		if (FillSkipSameEnabled() && src_vaddr != dst_vaddr &&
+		    (src_vaddr + size <= dst_vaddr || dst_vaddr + size <= src_vaddr) &&
+		    std::memcmp(reinterpret_cast<const void*>(dst_vaddr),
+		                reinterpret_cast<const void*>(src_vaddr), size) == 0) {
+			NoteFillSkipped(size);
+			return;
+		}
 		{
 			const RefreshCause::CpuWriteScope tag(RefreshCause::Source::Copy);
 			std::memcpy(reinterpret_cast<void*>(dst_vaddr), reinterpret_cast<const void*>(src_vaddr),

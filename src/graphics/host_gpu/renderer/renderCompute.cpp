@@ -13,6 +13,7 @@
 #include "graphics/guest_gpu/pm4.h"
 #include "graphics/host_gpu/graphicContext.h"
 #include "graphics/host_gpu/vulkanDebugLabel.h"
+#include "graphics/host_gpu/renderer/pipeline/pipelineStats.h"
 #include "graphics/host_gpu/renderer/dispatchSplit.h"
 #include "graphics/host_gpu/renderer/gpuPipeline.h"
 #include "graphics/host_gpu/renderer/gpuPipelineItems.h"
@@ -588,6 +589,16 @@ void RenderExecutor::DispatchDirect(uint64_t submit_id, CommandBuffer& buffer,
 		}
 	}
 
+	if (const char* spec = std::getenv("KYTY_DISPATCH_LOG");
+	    spec != nullptr && Libs::Graphics::PipelineStats::Matches(
+	                           Libs::Graphics::PipelineStats::ParseSpec(spec), program.shader_hash)) {
+		static std::atomic<uint32_t> logged {0};
+		if (logged.fetch_add(1, std::memory_order_relaxed) < 24) {
+			LOGF("[dispatch] hash=0x%016" PRIx64 " groups=%ux%ux%u local=%ux%ux%u\n",
+			     program.shader_hash, thread_group_x, thread_group_y, thread_group_z,
+			     input_info.threads_num[0], input_info.threads_num[1], input_info.threads_num[2]);
+		}
+	}
 	buffer.EndRendering(PassEnd::Compute);
 	auto& pipeline =
 	    m_context.GetPipelineCache().GetComputePipeline(input_info, compute_program);

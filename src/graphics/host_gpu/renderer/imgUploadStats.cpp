@@ -123,6 +123,11 @@ void NoteFill(uint64_t address, uint64_t size, uint32_t value, bool gpu_path) {
 	}
 	std::lock_guard lock(g_mutex);
 	g_fills[address] = {size, value, gpu_path};
+	static uint64_t n = 0;
+	if (++n > 6000 && n <= 6120) {
+		LOGF("[fill] addr=0x%010" PRIx64 " size=0x%" PRIx64 " value=0x%08x %s\n", address, size,
+		     value, gpu_path ? "gpu" : "cpu");
+	}
 }
 
 void NoteUpload(const Image& image, bool cpu_dirty, bool buffer_modified) {
