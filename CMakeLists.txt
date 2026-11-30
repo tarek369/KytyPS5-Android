@@ -833,6 +833,10 @@ add_executable(loop_guard_tests EXCLUDE_FROM_ALL
 target_link_libraries(loop_guard_tests fmt::fmt xbyak::xbyak)
 target_include_directories(loop_guard_tests PRIVATE ${inc_headers})
 
+add_executable(guarded_select_fold_tests EXCLUDE_FROM_ALL "${KYTY_TESTS_DIR}/GuardedSelectFoldTests.cpp")
+target_link_libraries(guarded_select_fold_tests fmt::fmt xbyak::xbyak)
+target_include_directories(guarded_select_fold_tests PRIVATE ${inc_headers})
+
 add_executable(pad_script_tests EXCLUDE_FROM_ALL "${KYTY_TESTS_DIR}/PadScriptTests.cpp")
 target_link_libraries(pad_script_tests common fmt::fmt)
 target_include_directories(pad_script_tests PRIVATE ${inc_headers})
@@ -951,6 +955,7 @@ if(BUILD_TESTING)
 	add_test(NAME ime_dialog COMMAND $<TARGET_FILE:ime_dialog_tests>)
 	add_test(NAME shader_cfg COMMAND $<TARGET_FILE:shader_cfg_tests>)
 	add_test(NAME scalar_provenance COMMAND $<TARGET_FILE:scalar_provenance_tests>)
+	add_test(NAME guarded_select_fold COMMAND $<TARGET_FILE:guarded_select_fold_tests>)
 	add_test(NAME image_page_table COMMAND $<TARGET_FILE:image_page_table_tests>)
 	add_test(NAME memory_tracker COMMAND $<TARGET_FILE:memory_tracker_tests>)
 	add_test(NAME render_scale COMMAND $<TARGET_FILE:render_scale_tests>)
@@ -1054,6 +1059,7 @@ if(BUILD_TESTING)
 		ime_dialog_tests
 		shader_cfg_tests
 		scalar_provenance_tests
+		guarded_select_fold_tests
 		image_page_table_tests
 		memory_tracker_tests
 		page_manager_tests
