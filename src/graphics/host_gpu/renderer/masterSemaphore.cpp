@@ -1,6 +1,7 @@
 #include "graphics/host_gpu/renderer/masterSemaphore.h"
 
 #include "common/assert.h"
+#include "common/frameTimeline.h"
 #include "common/perfWaits.h"
 #include "graphics/host_gpu/gpuFatal.h"
 #include "graphics/host_gpu/graphicContext.h"
@@ -44,6 +45,7 @@ void MasterSemaphore::Advance(uint64_t counter) noexcept {
 	                                         std::memory_order_relaxed)) {
 	}
 	m_gpu_tick_ns.store(Common::PerfStats::Detail::MonotonicNs(), std::memory_order_release);
+	Common::FrameTimeline::Record(Common::FrameTimeline::Ev::GpuDone, 0, counter);
 }
 
 void MasterSemaphore::Refresh() {

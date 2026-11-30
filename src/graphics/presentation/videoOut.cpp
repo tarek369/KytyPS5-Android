@@ -4,6 +4,7 @@
 #include "common/assert.h"
 #include "common/common.h"
 #include "common/emulatorConfig.h"
+#include "common/frameTimeline.h"
 #include "common/perfStats.h"
 #include "common/logging/log.h"
 #include "common/profiler.h"
@@ -522,6 +523,7 @@ static bool IsValidFlipMode(int mode) {
 
 static int ReserveFlipRequest(VideoOutDriver::Impl& driver, int handle, int index, int flip_mode,
                               int64_t flip_arg, FlipRequestSource source, uint64_t& request_id) {
+	Common::FrameTimeline::Record(Common::FrameTimeline::Ev::FlipRequest, static_cast<uint32_t>(source));
 	auto* video_out = driver.Get(handle);
 	if (video_out == nullptr) {
 		return VIDEO_OUT_ERROR_INVALID_HANDLE;

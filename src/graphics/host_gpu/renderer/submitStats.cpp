@@ -100,8 +100,22 @@ void Append(std::string& out, double per_frame) {
 	}
 }
 
+namespace {
+// KYTY_IDLE_MIN=<n>: default of idle_min (work items before an idle-GPU submit) for the whole run.
+int64_t EnvInt(const char* name, int64_t fallback) {
+	const char* value = std::getenv(name);
+	if (value == nullptr || value[0] == '\0') {
+		return fallback;
+	}
+	char*      end    = nullptr;
+	const auto parsed = std::strtoll(value, &end, 10);
+	return end != value ? parsed : fallback;
+}
+} // namespace
+
 uint32_t IdleMinWork() {
-	const auto v = LiveKnobs::Int("idle_min", 16);
+	static const int64_t env_default = EnvInt("KYTY_IDLE_MIN", 16);
+	const auto v = LiveKnobs::Int("idle_min", env_default);
 	return v < 0 ? 16u : static_cast<uint32_t>(std::min<int64_t>(v, 1u << 30));
 }
 

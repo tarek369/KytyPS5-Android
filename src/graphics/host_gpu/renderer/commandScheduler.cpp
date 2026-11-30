@@ -5,6 +5,7 @@
 #include "common/assert.h"
 #include "common/emulatorConfig.h"
 #include "common/logging/log.h"
+#include "common/frameTimeline.h"
 #include "common/perfWaits.h"
 #include "common/profiler.h"
 #include "graphics/host_gpu/graphicContext.h"
@@ -424,6 +425,7 @@ uint64_t CommandScheduler::Submit(SubmitInfo submit) {
 	const bool    external_semaphores = submit.num_wait_semaphores != 0 || submit.num_signal_semaphores != 0;
 	PendingSubmit pending;
 	pending.tick = m_master.NextTick();
+	Common::FrameTimeline::Record(Common::FrameTimeline::Ev::SubmitEnd, static_cast<uint32_t>(m_work_since_submit), pending.tick);
 	submit.AddSignal(m_master.Handle(), pending.tick);
 	pending.info            = submit;
 	pending.buffer          = m_command.m_buffer;
@@ -484,6 +486,8 @@ void CommandScheduler::QueueSubmit(const PendingSubmit& pending) {
 		SubmitStats::NoteSubmit(pending.work, static_cast<uint64_t>(
 		    std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - submit_start).count()));
 		Common::PerfStats::Count(Common::PerfStats::Counter::Submits);
+		Common::FrameTimeline::Record(Common::FrameTimeline::Ev::QueueSubmit, 0, pending.tick,
+		    static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - submit_start).count()));
 	}
 
 	if (result != vk::Result::eSuccess) {

@@ -7,6 +7,7 @@
 // second as a "[perf-wait]" line in milliseconds per presented frame. Every entry point is one
 // predictable branch while --perf-stats is off.
 
+#include "common/frameTimeline.h"
 #include "common/perfStats.h"
 
 #include <cstdint>
@@ -177,6 +178,7 @@ inline void AddWait(Wait kind, uint64_t ns) {
 	if (Enabled()) {
 		Detail::g_wait_ns[static_cast<size_t>(kind)].fetch_add(ns, std::memory_order_relaxed);
 		Detail::g_wait_count[static_cast<size_t>(kind)].fetch_add(1, std::memory_order_relaxed);
+		Common::FrameTimeline::Record(Common::FrameTimeline::Ev::Wait, static_cast<uint32_t>(kind), 0, ns);
 	}
 }
 

@@ -2,6 +2,7 @@
 #include "common/common.h"
 #include "common/emulatorConfig.h"
 #include "common/logging/log.h"
+#include "common/frameTimeline.h"
 #include "common/perfWaits.h"
 #include "common/profiler.h"
 #include "common/threads.h"
@@ -1070,6 +1071,7 @@ Swapchain::Status Swapchain::Present() {
 		Common::LockGuard lock(m_window.graphic_ctx.queue_mutex);
 		result = m_window.graphic_ctx.queue.presentKHR(&present);
 	}
+	Common::FrameTimeline::Record(Common::FrameTimeline::Ev::SwapPresent);
 	switch (result) {
 		case vk::Result::eSuccess: break;
 		case vk::Result::eSuboptimalKHR:
@@ -1177,6 +1179,10 @@ void Presenter::Present(Frame& frame) {
 
 void Presenter::Present(std::span<const Layer> layers) {
 	Common::LockGuard lock(m_impl->present_mutex);
+	Common::FrameTimeline::Record(Common::FrameTimeline::Ev::PresentBegin);
+	struct EndMark {
+		~EndMark() { Common::FrameTimeline::Record(Common::FrameTimeline::Ev::PresentEnd); }
+	} end_mark;
 	m_impl->guest_serial++;
 	for (const auto& layer: layers) {
 		EXIT_IF(layer.bus < 0 || layer.bus >= static_cast<int>(m_impl->layers.size()));
