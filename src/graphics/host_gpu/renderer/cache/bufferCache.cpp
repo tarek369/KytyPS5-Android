@@ -27,6 +27,7 @@
 #include "graphics/shader/halfRateTiles.h"
 #include "graphics/shader/loopGuard.h"
 #include "graphics/shader/meshBoundsCheck.h"
+#include "graphics/shader/meshStats.h"
 #include "kernel/addressFold.h"
 #include "graphics/host_gpu/renderer/pipeline/walkFan.h"
 #include "kernel/memory.h"
@@ -655,6 +656,9 @@ BufferCache::BufferCache(GraphicContext& graphics, CommandScheduler& scheduler,
 	if (MeshBoundsCheck::Enabled()) {
 		// Mesh shaders bake the violation log's address in when they compile.
 		GetMeshEmulationRing().EnableBoundsLog();
+	}
+	if (MeshStats::Enabled()) {
+		GetMeshEmulationRing().EnableStats();
 	}
 	if (m_graphics.MemoryBudgetEnabled()) {
 		m_budget_mode = true;

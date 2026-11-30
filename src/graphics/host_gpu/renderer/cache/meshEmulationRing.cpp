@@ -7,6 +7,7 @@
 #include "graphics/host_gpu/graphicContext.h"
 #include "graphics/host_gpu/renderer/commandScheduler.h"
 #include "graphics/shader/meshBoundsCheck.h"
+#include "graphics/shader/meshStats.h"
 
 #include <algorithm>
 #include <array>
@@ -133,6 +134,102 @@ void MeshEmulationRing::EnableBoundsLog() {
 	MeshBoundsCheck::SetLogAddress(m_bounds_log->BufferDeviceAddress());
 	LOGF("%s: KYTY_MESH_BOUNDS=1, violation log at 0x%016" PRIx64 "\n", m_name,
 	     m_bounds_log->BufferDeviceAddress());
+}
+
+void MeshEmulationRing::EnableStats() {
+	if (m_stats) {
+		return;
+	}
+	m_stats = std::make_unique<Buffer>(
+	    m_graphics, m_scheduler, MemoryUsage::Download, 0,
+	    vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eShaderDeviceAddress,
+	    MeshStats::kBytes);
+	EXIT_IF(m_stats->Mapped().size() < MeshStats::kBytes);
+	std::memset(m_stats->Mapped().data(), 0, MeshStats::kBytes);
+	m_stats->Flush(0, MeshStats::kBytes);
+	MeshStats::SetAddress(m_stats->BufferDeviceAddress());
+	LOGF("%s: KYTY_MESH_STATS=1, table at 0x%016" PRIx64 "\n", m_name,
+	     m_stats->BufferDeviceAddress());
+}
+
+void MeshEmulationRing::NoteDispatch(uint64_t shader_hash, uint64_t groups, uint64_t prim_slots,
+                                     uint64_t vertex_slots, uint64_t ring_bytes) {
+	auto& entry = m_host_stats[shader_hash];
+	entry.dispatches++;
+	entry.groups += groups;
+	entry.prim_slots += prim_slots;
+	entry.vertex_slots += vertex_slots;
+	entry.ring_bytes += ring_bytes;
+}
+
+void MeshEmulationRing::NoteMergeBatch(uint64_t draws, uint64_t capacity, uint64_t used) {
+	m_batches++;
+	m_batch_draws += draws;
+	m_batch_capacity += capacity;
+	m_batch_used += used;
+}
+
+void MeshEmulationRing::PollStats(bool force) {
+	if (!m_stats) {
+		return;
+	}
+	const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+	                        std::chrono::steady_clock::now().time_since_epoch())
+	                        .count();
+	if (!force && now_ms - m_stats_polled_ms < 5000) {
+		return;
+	}
+	m_stats_polled_ms = now_ms;
+	m_stats->Invalidate(0, MeshStats::kBytes);
+	const auto* words = reinterpret_cast<const uint32_t*>(m_stats->Mapped().data());
+	std::vector<std::pair<uint64_t, HostStats>> sorted(m_host_stats.begin(), m_host_stats.end());
+	std::ranges::sort(sorted, [](const auto& a, const auto& b) {
+		return a.second.prim_slots > b.second.prim_slots;
+	});
+	uint64_t total_slots = 0, total_live = 0, total_groups = 0, total_req = 0;
+	for (const auto& [hash, host]: sorted) {
+		const auto* slot = words + MeshStats::SlotOf(hash) * MeshStats::kSlotDwords;
+		const bool  mine = slot[MeshStats::KeyLow] == static_cast<uint32_t>(hash) &&
+		                  slot[MeshStats::KeyHigh] == static_cast<uint32_t>(hash >> 32u);
+		if (!mine) {
+			continue;
+		}
+		total_slots += host.prim_slots;
+		total_live += slot[MeshStats::LivePrims];
+		total_req += slot[MeshStats::RequestedPrims];
+		total_groups += host.groups;
+	}
+	LOGF("[mesh-stats] total: prim_slots=%" PRIu64 " requested=%" PRIu64 " live=%" PRIu64
+	     " (live/slots %.1f%%, live/requested %.1f%%) groups=%" PRIu64 "\n",
+	     total_slots, total_req, total_live,
+	     total_slots != 0 ? 100.0 * static_cast<double>(total_live) / static_cast<double>(total_slots) : 0.0,
+	     total_req != 0 ? 100.0 * static_cast<double>(total_live) / static_cast<double>(total_req) : 0.0,
+	     total_groups);
+	LOGF("[mesh-stats] merge batches=%" PRIu64 " draws=%" PRIu64 " (%.1f/batch) recorded_groups=%" PRIu64
+	     " used_groups=%" PRIu64 " (%.1f%% of recorded)\n",
+	     m_batches, m_batch_draws,
+	     m_batches != 0 ? static_cast<double>(m_batch_draws) / static_cast<double>(m_batches) : 0.0,
+	     m_batch_capacity, m_batch_used,
+	     m_batch_capacity != 0
+	         ? 100.0 * static_cast<double>(m_batch_used) / static_cast<double>(m_batch_capacity) : 0.0);
+	uint32_t shown = 0;
+	for (const auto& [hash, host]: sorted) {
+		const auto* slot = words + MeshStats::SlotOf(hash) * MeshStats::kSlotDwords;
+		const bool  mine = slot[MeshStats::KeyLow] == static_cast<uint32_t>(hash) &&
+		                  slot[MeshStats::KeyHigh] == static_cast<uint32_t>(hash >> 32u);
+		if (!mine || shown++ >= 10) {
+			continue;
+		}
+		LOGF("[mesh-stats] MS=%016" PRIx64 " disp=%" PRIu64 " groups=%" PRIu64
+		     " gpu_groups=%u prim_slots=%" PRIu64 " (%.1f/grp) requested=%u live=%u (%.1f%% of slots) "
+		     "vert_slots=%" PRIu64 " requested=%u empty_groups=%u ring=%.1fMiB\n",
+		     hash, host.dispatches, host.groups, slot[MeshStats::Groups], host.prim_slots,
+		     host.groups != 0 ? static_cast<double>(host.prim_slots) / static_cast<double>(host.groups) : 0.0,
+		     slot[MeshStats::RequestedPrims], slot[MeshStats::LivePrims],
+		     host.prim_slots != 0 ? 100.0 * slot[MeshStats::LivePrims] / static_cast<double>(host.prim_slots) : 0.0,
+		     host.vertex_slots, slot[MeshStats::RequestedVerts], slot[MeshStats::EmptyGroups],
+		     static_cast<double>(host.ring_bytes) / (1024.0 * 1024.0));
+	}
 }
 
 namespace {

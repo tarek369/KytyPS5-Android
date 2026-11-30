@@ -17,6 +17,7 @@
 #include "graphics/host_gpu/renderer/renderIndirect.h"
 #include "graphics/shader/recompiler/ir/MeshEmulationLayout.h"
 #include "graphics/shader/recompiler/ir/ShaderIR.h"
+#include "graphics/shader/meshStats.h"
 #include "graphics/shader/shader.h"
 
 #include <algorithm>
@@ -405,6 +406,9 @@ RenderExecutor::EmulatedMeshDraw RenderExecutor::RecordMergedMesh(
 		// Predict how many workgroups the next dispatch can serve: all of the last one's, and
 		// room for more when it filled up.
 		if (batch.open) {
+			if (MeshStats::Enabled()) {
+				ring.NoteMergeBatch(batch.count, batch.group_capacity, batch.total);
+			}
 			const uint32_t floor = std::min(MeshMerge::GroupFloor(), kMaxMergeGroups);
 			m_mesh_merge_capacity = batch.full
 			                            ? std::min(std::max(m_mesh_merge_capacity * 2u, batch.total + 8u),
@@ -491,6 +495,12 @@ RenderExecutor::EmulatedMeshDraw RenderExecutor::RecordMergedMesh(
 		batch.group_capacity = group_capacity;
 	}
 	Common::PerfStats::Count(Common::PerfStats::Counter::MeshIndices, sizes.index_count);
+	if (MeshStats::Enabled()) {
+		ring.NoteDispatch(mesh_input.stage.program->shader_hash, per_draw,
+		                  sizes.index_count / ShaderRecompiler::IR::MeshEmulationIndexDwords,
+		                  per_draw * mesh_input.mesh.max_vertices, index_offset + sizes.index_bytes);
+		ring.PollStats();
+	}
 	static std::atomic_uint32_t s_logged = 0;
 	if (s_logged.fetch_add(1, std::memory_order_relaxed) < 16) {
 		LOGF("Mesh emulation: MS=0x%016" PRIx64 " groups=%ux%u (merge%s) vertices=%" PRIu64
@@ -607,6 +617,12 @@ RenderExecutor::EmulatedMeshDraw RenderExecutor::RecordEmulatedMesh(
 	}
 	const uint64_t vertex_count = uint64_t {groups} * instances * mesh_input.mesh.max_vertices;
 	EXIT_IF(vertex_count > UINT32_MAX);
+	if (MeshStats::Enabled()) {
+		ring.NoteDispatch(mesh_input.stage.program->shader_hash, uint64_t {groups} * instances,
+		                  sizes.index_count / ShaderRecompiler::IR::MeshEmulationIndexDwords,
+		                  vertex_count, index_offset + sizes.index_bytes);
+		ring.PollStats();
+	}
 	ring.PollOutOfRangeCounter();
 	ring.PollBoundsLog();
 	return {.vertex_address       = vertex_address,

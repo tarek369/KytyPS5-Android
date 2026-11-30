@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <deque>
+#include <unordered_map>
 #include <memory>
 #include <span>
 #include <utility>
@@ -64,6 +65,17 @@ public:
 	// const form logs every recorded entry (GPU fatal hook).
 	void PollBoundsLog(bool force = false);
 	void DumpBoundsLog() const;
+	// KYTY_MESH_STATS=1 (graphics/shader/meshStats.h): allocates the table the emulated mesh compute
+	// stage counts into and publishes its address to the shader emitter. Call before mesh shaders
+	// compile.
+	void EnableStats();
+	// Host side of the stats: what one emulated mesh dispatch allocated.
+	void NoteDispatch(uint64_t shader_hash, uint64_t groups, uint64_t prim_slots,
+	                  uint64_t vertex_slots, uint64_t ring_bytes);
+	// Logs the allocated vs emitted totals per mesh shader (at most every 5 s unless forced).
+	void PollStats(bool force = false);
+	// A merged dispatch was closed: draws served, workgroups it was recorded with, workgroups used.
+	void NoteMergeBatch(uint64_t draws, uint64_t capacity, uint64_t used);
 
 private:
 	struct Range {
@@ -88,6 +100,13 @@ private:
 	std::unique_ptr<Buffer>                               m_bounds_log;
 	uint32_t                                              m_bounds_logged = 0;
 	int64_t                                               m_bounds_polled_ms = 0;
+	struct HostStats {
+		uint64_t dispatches = 0, groups = 0, prim_slots = 0, vertex_slots = 0, ring_bytes = 0;
+	};
+	uint64_t m_batches = 0, m_batch_draws = 0, m_batch_capacity = 0, m_batch_used = 0;
+	std::unique_ptr<Buffer>                               m_stats;
+	std::unordered_map<uint64_t, HostStats>               m_host_stats;
+	int64_t                                               m_stats_polled_ms = 0;
 	std::deque<Range>                                     m_ranges;
 	std::vector<std::pair<std::unique_ptr<Buffer>, uint64_t>> m_retired;
 };

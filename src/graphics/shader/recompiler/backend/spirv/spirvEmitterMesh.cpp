@@ -1,5 +1,6 @@
 #include "graphics/shader/recompiler/backend/spirv/spirvEmitterInstructions.h"
 #include "graphics/shader/meshBoundsCheck.h"
+#include "graphics/shader/meshStats.h"
 
 #include <bit>
 #include <cstdlib>
@@ -210,6 +211,19 @@ bool KeepNullVertex() {
 	return MeshDefinedOutputs();
 }
 
+// KYTY_MESH_STATS=1: add `value` to one field of this shader's slot in the stats table.
+void EmitMeshStatAdd(EmitterState& state, uint32_t log, MeshStats::Field field, uint32_t value) {
+	const auto word =
+	    MeshStats::SlotOf(state.program.shader_hash) * MeshStats::kSlotDwords + field;
+	const auto pointer = state.builder.AllocateId();
+	state.builder.AddFunction(spv::OpAccessChain, TypePhysicalU32Pointer(state), pointer, log,
+	                          ConstantU32(state, 0), ConstantU32(state, word));
+	const auto old = state.builder.AllocateId();
+	state.builder.AddFunction(spv::OpAtomicIAdd, TypeU32(state), old, pointer,
+	                          ConstantU32(state, spv::ScopeDevice),
+	                          ConstantU32(state, spv::MemorySemanticsMaskNone), value);
+}
+
 // The compute form of SetMeshOutputs and the output stores. Unused and culled triangle slots
 // repeat the slot's first vertex; triangles naming a vertex past the allocation are culled.
 void EmitMeshEmulationStores(EmitterState& state, uint32_t vertices, uint32_t primitives) {
@@ -236,6 +250,28 @@ void EmitMeshEmulationStores(EmitterState& state, uint32_t vertices, uint32_t pr
 	    state, vertices, ConstantU32(state, mesh.max_vertices));
 	const auto primitive_count = EmitGlsl<GLSLstd450UMin, IR::Type::U32>(
 	    state, primitives, ConstantU32(state, mesh.max_primitives));
+	const bool     stats     = MeshStats::Enabled() && MeshStats::Address() != 0;
+	const uint32_t stats_log = stats ? PhysicalWords(state, ConstantU64(state, MeshStats::Address())) : 0;
+	if (stats) {
+		state.lane_half = 0;
+		const auto first = Binary(state, spv::OpIEqual, TypeBool(state),
+		                          EmitLocalInvocationIndex(state), ConstantU32(state, 0));
+		EmitIfCondition(state, first, [&] {
+			const auto base = MeshStats::SlotOf(state.program.shader_hash) * MeshStats::kSlotDwords;
+			StorePhysicalWord(state, stats_log, ConstantU32(state, base + MeshStats::KeyLow),
+			                  ConstantU32(state, static_cast<uint32_t>(state.program.shader_hash)));
+			StorePhysicalWord(state, stats_log, ConstantU32(state, base + MeshStats::KeyHigh),
+			                  ConstantU32(state, static_cast<uint32_t>(state.program.shader_hash >> 32u)));
+			EmitMeshStatAdd(state, stats_log, MeshStats::Groups, ConstantU32(state, 1));
+			EmitMeshStatAdd(state, stats_log, MeshStats::RequestedPrims, primitive_count);
+			EmitMeshStatAdd(state, stats_log, MeshStats::RequestedVerts, vertex_count);
+			EmitMeshStatAdd(state, stats_log, MeshStats::EmptyGroups,
+			                Select(state, TypeU32(state),
+			                       Binary(state, spv::OpIEqual, TypeBool(state), primitive_count,
+			                              ConstantU32(state, 0)),
+			                       ConstantU32(state, 1), ConstantU32(state, 0)));
+		});
+	}
 	MeshStoreLimits limits;
 	if (MeshBoundsChecked(state)) {
 		// The reservation holds groups_x * gl_NumWorkGroups.y workgroup slots.
@@ -354,6 +390,11 @@ void EmitMeshEmulationStores(EmitterState& state, uint32_t vertices, uint32_t pr
 					              Binary(state, spv::OpINotEqual, TypeBool(state), ok,
 					                     ConstantU32(state, 0)));
 				}
+			}
+			if (stats) {
+				EmitIfCondition(state, live, [&] {
+					EmitMeshStatAdd(state, stats_log, MeshStats::LivePrims, ConstantU32(state, 1));
+				});
 			}
 			for (uint32_t corner = 0; corner < 3; corner++) {
 				vertex[corner] = Select(state, TypeU32(state), live,
