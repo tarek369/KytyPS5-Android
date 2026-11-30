@@ -65,6 +65,8 @@ ShaderFastPaths ResolveShaderFastPaths(GraphicContext& graphics) {
 	    .native_float_min_max = EnvToggle("KYTY_FAST_FMINMAX", turnip),
 	    .robust_buffer_loads  = EnvToggle("KYTY_ROBUST_LOADS", turnip) &&
 	                           graphics.optional_features.robust_buffer_access2_dword,
+	    .robust_scalar_loads  = EnvToggle("KYTY_ROBUST_SBUF", false) &&
+	                           graphics.optional_features.robust_buffer_access2_dword,
 	    .lane_exec_branches   = EnvToggle("KYTY_LANE_BRANCHES", false),
 	    .lane_branch_defaults = turnip && std::getenv("KYTY_LANE_BRANCHES") == nullptr &&
 	                            EnvToggle("KYTY_LANE_BRANCHES_DEFAULT", true),
@@ -116,8 +118,9 @@ ShaderFastPaths ResolveShaderFastPaths(GraphicContext& graphics) {
 	                                      paths.uniform_buffers_per_stage,
 	                                      paths.uniform_constants_compute_only ? " (compute only)" : ""));
 	paths.fold_user_depth = KnobDefaults::FoldUserDepth(std::getenv("KYTY_FOLD_USER_DEPTH"), turnip);
-	Log::WriteToConsoleAndLog(fmt::format("Shader fast paths: relative_swizzle={} fold_user_depth={}\n",
-	                                      paths.relative_swizzle, paths.fold_user_depth));
+	Log::WriteToConsoleAndLog(fmt::format("Shader fast paths: relative_swizzle={} fold_user_depth={} robust_sbuf={}\n",
+	                                      paths.relative_swizzle, paths.fold_user_depth,
+	                                      paths.robust_scalar_loads));
 	paths.ftz32_ops = ProbeFtz32Ops(graphics, turnip);
 	paths.pixel_live_election = EnvToggle("KYTY_PS_LIVE_ELECT", turnip);
 	if (paths.pixel_live_election) {

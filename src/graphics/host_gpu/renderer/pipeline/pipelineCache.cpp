@@ -585,6 +585,7 @@ struct PipelineCache::ProgramCache {
 		         .mesh_shader       = graphics.mesh_shader_enabled,
 		         .native_float_min_max = fast_paths.native_float_min_max,
 		         .robust_buffer_loads  = fast_paths.robust_buffer_loads,
+		         .robust_scalar_loads  = fast_paths.robust_scalar_loads,
 		         .uniform_constant_buffer_bytes = ubo_stage ? fast_paths.uniform_constant_buffer_bytes : 0u,
 		         .uniform_buffers_per_stage     = ubo_stage ? fast_paths.uniform_buffers_per_stage : 0u,
 		         .native_float16                = graphics.optional_features.native_float16,
@@ -1092,7 +1093,7 @@ struct PipelineCache::ProgramCache {
             f.uniform_buffers_per_stage, f.native_float16, f.subgroup_quad_dpp, f.bvh_vector_loads, f.packed_varying_locations, f.drop_carried_vertex_data, f.fold_same_condition_selects, f.vs_live_vertex_exec, f.dead_lane_fold, f.single_mode_alias_slots, fast_paths.uniform_constants_compute_only,
             f.constant_lane_broadcast, f.subgroup_size_min,
             f.compute_required_subgroup_min, f.compute_required_subgroup_max,
-            f.first_lane_value_sets, f.bvh_emulation) + fmt::format(" ftz32={} pslive={} rswz={} fud={}", f.ftz32_ops, f.pixel_live_election, f.relative_swizzle, f.fold_user_depth) +
+            f.first_lane_value_sets, f.bvh_emulation) + fmt::format(" ftz32={} pslive={} rswz={} fud={} rsb={}", f.ftz32_ops, f.pixel_live_election, f.relative_swizzle, f.fold_user_depth, f.robust_scalar_loads) +
             fmt::format(" loopguard={}/{}", LoopGuard::Spec() != nullptr ? LoopGuard::Spec() : "",
                         LoopGuard::Limit());
 		return XXH3_64bits(text.data(), text.size());
