@@ -19,6 +19,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <set>
 #include <string>
 #include <sys/mman.h>
 #include <sys/syscall.h>
@@ -32,10 +33,10 @@ namespace Loader::GuestWatch {
 
 namespace {
 
-constexpr size_t   kMaxPages    = 256;
+constexpr size_t   kMaxPages    = 2048;
 constexpr size_t   kMaxRanges   = 256;
 constexpr size_t   kRing        = 4096;
-constexpr uint32_t kDefaultMax  = 20000;
+constexpr uint32_t kDefaultMax  = 4000000;
 constexpr int      kUnprotected = PROT_READ | PROT_WRITE;
 
 struct Event {
@@ -49,6 +50,7 @@ struct Event {
 	bool                  is_write   = false;
 	bool                  guest      = false;
 	bool                  in_range   = false;
+	uint32_t              offset     = 0; // addr - start of the armed range it fell in
 };
 
 struct Range {
@@ -86,10 +88,11 @@ int FindPage(uint64_t page) noexcept {
 	return -1;
 }
 
-bool InRange(uint64_t address) noexcept {
+bool InRange(uint64_t address, uint32_t* offset) noexcept {
 	const auto count = g_range_count.load(std::memory_order_acquire);
 	for (size_t i = 0; i < count; i++) {
 		if (address >= g_ranges[i].lo && address < g_ranges[i].hi) {
+			*offset = static_cast<uint32_t>(address - g_ranges[i].lo);
 			return true;
 		}
 	}
@@ -138,6 +141,7 @@ std::string Describe(uint64_t vaddr) {
 }
 
 struct Aggregate {
+	std::set<uint32_t> offsets;
 	uint64_t count     = 0;
 	uint64_t in_range  = 0;
 	uint64_t writes    = 0;
@@ -146,7 +150,7 @@ struct Aggregate {
 void Report(const Event& e, uint64_t n) {
 	std::string line = "[watch] #" + std::to_string(n) + " tid=" + std::to_string(e.tid) +
 	                   (e.is_write ? " W " : " R ") + "addr=" + HexString(e.addr) +
-	                   (e.in_range ? " (in range) " : " (page only) ");
+	                   (e.in_range ? " off=" + HexString(e.offset) + " " : " (page only) ");
 	char buf[256];
 	if (e.guest) {
 		line += "rip=" + Describe(e.rip);
@@ -181,10 +185,14 @@ void PrintSummary(const std::map<std::pair<uint64_t, bool>, Aggregate>& table, u
 	std::vector<std::pair<std::pair<uint64_t, bool>, Aggregate>> rows(table.begin(), table.end());
 	std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.second.count > b.second.count; });
 	GuestPoke::Log("[watch] summary: %" PRIu64 " faults, %zu distinct sites", total, rows.size());
-	for (size_t i = 0; i < rows.size() && i < 16; i++) {
-		GuestPoke::Log("[watch]   %s %s count=%" PRIu64 " in-range=%" PRIu64 " writes=%" PRIu64,
+	for (size_t i = 0; i < rows.size() && i < 40; i++) {
+		std::string offsets;
+		for (const auto offset: rows[i].second.offsets) {
+			offsets += " " + HexString(offset);
+		}
+		GuestPoke::Log("[watch]   %s %s count=%" PRIu64 " in-range=%" PRIu64 " writes=%" PRIu64 " offs:%s",
 		               rows[i].first.second ? "guest" : "host ", Describe(rows[i].first.first).c_str(),
-		               rows[i].second.count, rows[i].second.in_range, rows[i].second.writes);
+		               rows[i].second.count, rows[i].second.in_range, rows[i].second.writes, offsets.c_str());
 	}
 }
 
@@ -216,12 +224,13 @@ void WorkerLoop() {
 			}
 			Event copy;
 			copy.addr = slot.addr; copy.rip = slot.rip; copy.tid = slot.tid;
-			copy.is_write = slot.is_write; copy.guest = slot.guest; copy.in_range = slot.in_range;
+			copy.is_write = slot.is_write; copy.guest = slot.guest; copy.in_range = slot.in_range; copy.offset = slot.offset;
 			std::memcpy(copy.regs, slot.regs, sizeof(copy.regs));
 			std::memcpy(copy.stack, slot.stack, sizeof(copy.stack));
 			std::memcpy(copy.frames, slot.frames, sizeof(copy.frames));
 			auto& aggregate = table[{copy.rip, copy.guest}];
-			if (aggregate.count == 0 || (copy.in_range && aggregate.in_range == 0)) {
+			const bool new_offset = copy.in_range && aggregate.offsets.insert(copy.offset).second;
+			if (aggregate.count == 0 || (new_offset && aggregate.offsets.size() <= 24)) {
 				Report(copy, n);
 			}
 			aggregate.count++;
@@ -444,7 +453,8 @@ bool HandleFault(uint64_t fault_address, bool is_write, void* host_signal_contex
 	slot.seq.store(0, std::memory_order_release);
 	slot.addr     = fault_address;
 	slot.is_write = is_write;
-	slot.in_range = InRange(fault_address);
+	slot.offset   = 0;
+	slot.in_range = InRange(fault_address, &slot.offset);
 	slot.tid      = static_cast<uint32_t>(syscall(SYS_gettid));
 	std::memset(slot.regs, 0, sizeof(slot.regs));
 	std::memset(slot.stack, 0, sizeof(slot.stack));
