@@ -30,7 +30,7 @@ Measured on a OnePlus Pad 3 (Snapdragon 8 Elite, Adreno 830):
 |---|---|---|
 | Vampire Survivors | ✅ Playable | ~60 fps |
 | Totally Reliable Delivery Service | 🟡 Nearly playable | 28–35 fps |
-| Astro Bot | 🟠 Runs, slow | 12–17 fps; ~20 fps in Performance mode |
+| Astro Bot | 🟡 Runs, default preset | 22–23 fps standing, 14–16 moving (≈50–60 shown with frame generation) |
 | Commandos: Origins (Unreal Engine 5) | 🔴 Boots, very slow | ~2 fps |
 
 Full details are in **[docs/android/STATUS.md](docs/android/STATUS.md)**, and **[docs/android/ROADMAP.md](docs/android/ROADMAP.md)** covers what's next.
@@ -46,7 +46,19 @@ Full details are in **[docs/android/STATUS.md](docs/android/STATUS.md)**, and **
 </tr>
 </table>
 
-**Astro Bot, native (left) vs Performance mode (right).** Performance mode runs at 720p with faster lighting. It is an opt-in preset in the launcher.
+### Astro Bot gameplay with the performance HUD
+
+[![Astro Bot gameplay on a OnePlus Pad 3 with the FPS HUD (click for the full video)](docs/android/screenshots/astro-bot-gameplay-fps.gif)](docs/android/videos/astro-bot-gameplay-fps.mp4)
+
+68 s of gameplay in the first desert level, recorded on the tablet ([full video](docs/android/videos/astro-bot-gameplay-fps.mp4)).
+The HUD shows the frames shown on screen, including generated frames. The game itself renders about 14–16 fps
+while moving and 22–23 standing.
+
+The default Astro Bot preset (`astro720`) renders the 3D scene at 1280×720, uses the AstroHybrid game patches,
+merges the emulated mesh draws and turns on 4× frame generation. Turn it off in the game's settings to go back to
+native 1080p rendering.
+
+**Astro Bot, native (left) vs 720p (right).**
 
 ![Astro Bot native vs Performance mode](docs/android/screenshots/astro-native-vs-performance.jpg)
 
@@ -57,8 +69,8 @@ Full details are in **[docs/android/STATUS.md](docs/android/STATUS.md)**, and **
   - per-game settings;
   - GPU driver picker (custom Turnip builds via libadrenotools).
 - **On-screen controls:** a full DualSense layout with touch pad and sticks.
-- **Per-game presets:** ship known-good settings per title, off by default. Examples: UE5 resolution overrides,
-  and Astro Bot's Performance mode, which uses a render-size patch plus half-rate lighting.
+- **Per-game presets:** ship known-good settings per title. Examples: UE5 resolution overrides (opt-in), and
+  Astro Bot's default 720p preset (render-size patch, faster lighting, mesh-draw merging, frame generation).
 - **Mobile GPU work:**
   - shader translation tuned for Adreno/Turnip;
   - half-rate ray-traced lighting;
@@ -81,8 +93,7 @@ Full details are in **[docs/android/STATUS.md](docs/android/STATUS.md)**, and **
    bundled. To build it yourself instead, follow
    [docs/android/CONTRIBUTING.md](docs/android/CONTRIBUTING.md) (Android NDK 28.2, CMake, Ninja, Gradle).
 2. Copy your game dump (a folder, or an `.exfat` image) to the device's `Download` folder.
-3. Open KytyPS5 and pick the game in the launcher. Per-game presets such as Performance mode are in its
-   settings.
+3. Open KytyPS5 and pick the game in the launcher. Per-game presets are in its settings.
 
 ## Contributing
 

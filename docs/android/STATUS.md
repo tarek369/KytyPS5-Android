@@ -15,7 +15,7 @@ Reference device: **OnePlus Pad 3** (Snapdragon 8 Elite, Adreno 830, 16 GB RAM),
 |---|---|---|---|
 | Vampire Survivors | PPSA21703 | **Playable** | ~60 fps |
 | Totally Reliable Delivery Service (Unity) | PPSA28855 | **Nearly playable** | 28–35 fps in gameplay |
-| Astro Bot | PPSA21567 | Runs, slow | 12–17 fps at native res; **~20 fps** with Performance mode (opt-in) |
+| Astro Bot | PPSA21567 | Runs, default preset | **22–23 fps** standing, **14–16** moving at 720p (default `astro720` preset); ≈50–60 shown with 4× frame generation |
 | Commandos: Origins (UE5) | PPSA14708 | Boots to the title menu, very slow | ~2 fps (turn on the `res50` preset, see below) |
 
 Speeds are 3-second means at the same GPU clock step. The tablet throttles after a few minutes, which costs
@@ -29,7 +29,7 @@ roughly 15–25%.
 
 ## Per-game presets (in the launcher)
 
-The app ships known-good per-title settings. Each one is **off by default** and you turn it on per game in the
+The app ships known-good per-title settings. Most are **off by default** and you turn them on per game in the
 launcher (`android/app/src/main/assets/presets/<TITLE>/<id>/preset.json`):
 
 - **PPSA14708 `res50`** (Commandos: Origins): UE5 ini overrides for 50% screen percentage. About 2.3× faster,
@@ -40,6 +40,12 @@ launcher (`android/app/src/main/assets/presets/<TITLE>/<id>/preset.json`):
   - runs the ray-traced lighting at half rate (`KYTY_RT_HALF=1`).
   
   Result: +14–20% at the same clock and ~35% less GPU time per frame. The image is softer and edges are blockier.
+
+- **PPSA21567 `astro720`** (Astro Bot, **on by default**): the AstroHybrid patches plus a byte-pattern patch that
+  renders the 3D scene at 1280×720, mesh-draw merging (`KYTY_MESH_MERGE=1`), 3 GPU front-end workers and frame
+  generation of up to 3 frames per real frame. `astro900` is the same at 1600×900 (opt-in).
+  Measured moving through the first level: 14–16 fps real, 50–55 shown. Video:
+  [astro-bot-gameplay-fps.mp4](videos/astro-bot-gameplay-fps.mp4).
 
 ![Astro Bot native vs Performance mode](screenshots/astro-native-vs-performance.jpg)
 
@@ -109,7 +115,7 @@ Presets can carry env knobs (`KYTY_*` only), `--render-scale` and a `--game-patc
 
 | Game | Bottleneck |
 |---|---|
-| Astro Bot (Performance mode) | ~48 ms frames: the GPU (~43 ms/frame) and the SRT walk workers, which wait on a shared memory lock about 10% of their time. |
+| Astro Bot (`astro720`) | ~50 ms frames moving. The GPU is busy ~34 ms/frame (game draws ~50%, game compute ~25%, emulated mesh path ~4%) and idle ~20% waiting on command recording. Lower resolution (540p), smaller shadows and other drivers gave no real gain. |
 | Delivery Service | CPU: guest write faults on CPU-written buffers, plus per-draw record cost. |
 | Commandos (UE5) | Memory traffic: uploads and copies of large guest buffers. It needs zero-copy uploads. |
 
