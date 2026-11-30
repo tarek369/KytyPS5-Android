@@ -699,7 +699,16 @@ void RenderExecutor::DispatchDirect(uint64_t submit_id, CommandBuffer& buffer,
 	buffer.MarkGpu("cs", program.shader_hash);
 
 	// The removed host fence also ordered read-only dispatches before later writers.
-	ShaderAccessBarrier(vk_buffer, vk::PipelineStageFlagBits::eComputeShader);
+	// KYTY_SKIP_CS_TRAIL_BARRIER=1 (experiment): drop it after dispatches without storage writes.
+	// Later compute writers stay ordered by their own ShaderWriteHazardBarrier (all commands ->
+	// compute); transfer/attachment writers after a read-only dispatch lose their WAR barrier.
+	static const bool skip_trailing_barrier = [] {
+		const char* value = std::getenv("KYTY_SKIP_CS_TRAIL_BARRIER");
+		return value != nullptr && value[0] == '1';
+	}();
+	if (has_storage_writes || !skip_trailing_barrier) {
+		ShaderAccessBarrier(vk_buffer, vk::PipelineStageFlagBits::eComputeShader);
+	}
 	ResetBindings();
 }
 
