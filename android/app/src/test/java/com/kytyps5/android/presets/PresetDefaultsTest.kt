@@ -50,14 +50,19 @@ class PresetDefaultsTest {
     }
 
     @Test
-    fun shippedAstroHybridIsDefaultOnAndOthersAreNot() {
+    fun shippedAstroDefaultsAreAstro720AndHybridOnly() {
         val root = File("src/main/assets/presets")
         val catalog = PresetCatalog(DirectoryPresetSource(root))
         val presets = catalog.forTitle("PPSA21567").associateBy { it.id }
-        val hybrid = presets.getValue("astrohybrid")
-        assertTrue(hybrid.defaultOn)
-        assertEquals("turnip-gen8-v37", hybrid.launch.preferredGpuDriver)
-        assertTrue(presets.filterKeys { it != "astrohybrid" }.values.none { it.defaultOn })
+        val defaults = setOf("astro720", "astrohybrid")
+        for (id in defaults) {
+            val preset = presets.getValue(id)
+            assertTrue(preset.defaultOn)
+            assertEquals("turnip-gen8-v37", preset.launch.preferredGpuDriver)
+        }
+        // astro720 sorts first, so its 720p game patch wins over the AstroHybrid one.
+        assertEquals("astro720", catalog.forTitle("PPSA21567").first { it.defaultOn }.id)
+        assertTrue(presets.filterKeys { it !in defaults }.values.none { it.defaultOn })
     }
 
     @Test
