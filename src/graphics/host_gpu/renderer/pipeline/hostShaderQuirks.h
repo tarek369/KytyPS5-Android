@@ -29,6 +29,8 @@ struct ShaderFastPaths {
 	bool robust_buffer_loads  = false;
 	// ShaderDeviceFeatures::robust_scalar_loads (KYTY_ROBUST_SBUF; needs robustBufferAccess2).
 	bool robust_scalar_loads  = false;
+	// ShaderDeviceFeatures::guarded_select_stages (KYTY_GUARDED_SELECTS=1|cs|ps|all; default 0).
+	uint32_t guarded_select_stages = 0;
 	bool lane_exec_branches   = false;
 	// laneBranchDefaults.h: lane_exec_branches for the listed guest shaders (Mesa Turnip, while
 	// KYTY_LANE_BRANCHES is unset; KYTY_LANE_BRANCHES_DEFAULT=0 opts out).

@@ -410,6 +410,10 @@ struct ShaderDeviceFeatures {
 	// S_BUFFER_LOAD from a storage buffer also skips the bounds branch (KYTY_ROBUST_SBUF; same
 	// robustBufferAccess2 requirement). Every guarded scalar load is a divergent branch in ir3.
 	bool robust_scalar_loads = false;
+	// Stages (bit 0 compute, 1 pixel, 2 vertex, 3 other) whose EXEC-merge selects are collapsed or
+	// dropped where no use can see a skipped lane (ir/passes/GuardedSelectFold.h,
+	// KYTY_GUARDED_SELECTS; default 0). Cuts the dependent `sel` chains behind ir3 NOP stalls.
+	uint32_t guarded_select_stages = 0;
 	// Read-only scalar buffers (S_BUFFER_LOAD only, never written or GLC-loaded by the shader)
 	// whose descriptor size is at most this many bytes are bound as uniform buffers and read
 	// with UBO loads, which Mesa ir3 can hoist into its preamble / constant file

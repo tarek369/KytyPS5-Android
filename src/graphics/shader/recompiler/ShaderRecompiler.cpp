@@ -13,6 +13,7 @@
 #include "graphics/shader/recompiler/ir/passes/ConstantPropagation.h"
 #include "graphics/shader/recompiler/ir/passes/DeadCodeElimination.h"
 #include "graphics/shader/recompiler/ir/passes/DeadLaneFold.h"
+#include "graphics/shader/recompiler/ir/passes/GuardedSelectFold.h"
 #include "graphics/shader/recompiler/ir/passes/NativeFloat16.h"
 #include "graphics/shader/recompiler/ir/passes/ReadLaneElimination.h"
 #include "graphics/shader/recompiler/ir/passes/ResourceMaterialization.h"
@@ -1049,6 +1050,21 @@ CompileResult CompileProgram(TranslateResult translated, const CompileOptions& o
 		     GetDumpLabel(options), ir.shader_hash, dead.folded, dead.narrowed, dead.kept_lane_ops,
 		     dead.candidates, dead.reject != nullptr ? " reject=" : "",
 		     dead.reject != nullptr ? dead.reject : "");
+	}
+	if (options.device_features.guarded_select_stages != 0u) {
+		const uint32_t stage_bit = ir.stage == ShaderType::Compute ? 1u
+		                           : ir.stage == ShaderType::Pixel ? 2u
+		                           : ir.stage == ShaderType::Vertex ? 4u
+		                                                            : 8u;
+		if ((options.device_features.guarded_select_stages & stage_bit) != 0u && !ir.half_rate_loop) {
+			const auto guarded = IR::FoldGuardedSelects(ir);
+			if (guarded.removed != 0 || guarded.chained != 0) {
+				IR::EliminateDeadCode(ir.blocks);
+			}
+			LOGF("%s guarded selects: hash=0x%016" PRIx64 " chained=%u candidates=%u removed=%u observed=%u over_budget=%u\n",
+			     GetDumpLabel(options), ir.shader_hash, guarded.chained, guarded.candidates, guarded.removed,
+			     guarded.observed, guarded.over_budget);
+		}
 	}
 	IR::CollectShaderInfo(ir, options.input_info, native_barycentrics || emulate_barycentrics);
 	ir.info.barycentric_emulation = {.enabled = emulate_barycentrics};

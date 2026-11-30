@@ -49,6 +49,18 @@ uint32_t EnvBits(const char* name, uint32_t default_value) {
 	return static_cast<uint32_t>(std::strtoul(value, nullptr, 0));
 }
 
+// KYTY_GUARDED_SELECTS: 0 off, 1 or cs compute, ps pixel, all every stage.
+uint32_t GuardedSelectStages() {
+	const char* value = std::getenv("KYTY_GUARDED_SELECTS");
+	if (value == nullptr || *value == '\0' || std::strcmp(value, "0") == 0) {
+		return 0u;
+	}
+	if (std::strcmp(value, "all") == 0) {
+		return 0xfu;
+	}
+	return std::strcmp(value, "ps") == 0 ? 2u : 1u;
+}
+
 bool EnvToggle(const char* name, bool default_value) {
 	const char* value = std::getenv(name);
 	if (value == nullptr || *value == '\0') {
@@ -121,6 +133,10 @@ ShaderFastPaths ResolveShaderFastPaths(GraphicContext& graphics) {
 	Log::WriteToConsoleAndLog(fmt::format("Shader fast paths: relative_swizzle={} fold_user_depth={} robust_sbuf={}\n",
 	                                      paths.relative_swizzle, paths.fold_user_depth,
 	                                      paths.robust_scalar_loads));
+	paths.guarded_select_stages = GuardedSelectStages();
+	if (paths.guarded_select_stages != 0u) {
+		Log::WriteToConsoleAndLog(fmt::format("KYTY_GUARDED_SELECTS: stages mask {:#x}\n", paths.guarded_select_stages));
+	}
 	paths.ftz32_ops = ProbeFtz32Ops(graphics, turnip);
 	paths.pixel_live_election = EnvToggle("KYTY_PS_LIVE_ELECT", turnip);
 	if (paths.pixel_live_election) {
