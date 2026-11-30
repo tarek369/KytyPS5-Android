@@ -15,7 +15,7 @@ namespace Libs::Graphics::PipelineStats {
 
 namespace {
 
-constexpr size_t kMaxRepresentationBytes = 512u * 1024u;
+constexpr size_t kMaxRepresentationBytes = 16u * 1024u * 1024u;
 constexpr const char* kFileName          = "_perf_pipestats.txt";
 
 const std::vector<std::string>& Prefixes() {
@@ -73,8 +73,19 @@ void WriteRepresentations(std::FILE* out, const GraphicContext& graphics,
 	    vk::Result::eSuccess) {
 		return;
 	}
+	// NIR dumps are huge and rarely wanted (the ir3 assembly is the one that matters): skip every
+	// representation whose name starts with "NIR" unless KYTY_PIPELINE_STATS_NIR is set.
+	const bool               want_nir = std::getenv("KYTY_PIPELINE_STATS_NIR") != nullptr;
 	std::vector<std::string> texts(count);
 	for (uint32_t i = 0; i < count; i++) {
+		const bool skip = !want_nir && std::string_view(reps[i].name.data()).starts_with("NIR");
+		std::fprintf(out, "  [representation %u: %s, %zu bytes%s]\n", i, reps[i].name.data(),
+		             static_cast<size_t>(reps[i].dataSize), skip ? ", skipped" : "");
+		if (skip) {
+			reps[i].dataSize = 0;
+			reps[i].pData    = nullptr;
+			continue;
+		}
 		texts[i].assign(std::min(reps[i].dataSize, kMaxRepresentationBytes), '\0');
 		reps[i].dataSize = texts[i].size();
 		reps[i].pData    = texts[i].empty() ? nullptr : texts[i].data();

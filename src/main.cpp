@@ -32,6 +32,7 @@
 #include <SDL3/SDL_main.h>
 
 #include <android/log.h>
+#include <fcntl.h>
 #include <unistd.h>
 #endif
 
@@ -97,6 +98,19 @@ static void DrainPipeToLogcat(int read_fd) {
 }
 
 static void RedirectStdioToLogcat() {
+	// KYTY_STDERR_FILE=<path>: send stdout+stderr to a file instead of logcat. Driver diagnostics
+	// (IR3_SHADER_DEBUG=disasm, TU_DEBUG, ...) are written to stdio by Mesa, and logcat truncates and
+	// drops lines under load.
+	if (const char* file = ::getenv("KYTY_STDERR_FILE"); file != nullptr && *file != '\0') {
+		const int fd = ::open(file, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+		if (fd >= 0) {
+			::dup2(fd, STDOUT_FILENO);
+			::dup2(fd, STDERR_FILENO);
+			::close(fd);
+			::setvbuf(stdout, nullptr, _IOLBF, 0);
+			return;
+		}
+	}
 	int fds[2] = {-1, -1};
 	if (::pipe(fds) != 0) {
 		return;
