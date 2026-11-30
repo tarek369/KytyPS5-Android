@@ -129,10 +129,28 @@ so in the pull request and describe how you tested.
   game patches (faster lighting, fixed 1080p, crash guards, cloth clamp), real-time game speed and several
   renderer fixes in our Astro Bot preset are ported from it.
 - [CapyPS5](https://github.com/Ghael-V/CapyPS5) (GPL-2.0): the presentation image features (FSR 1 and Snapdragon
-  GSR upscalers, RCAS sharpening, SMAA, the post-fx chain) are ported from it. Shaders: AMD FidelityFX FSR 1
+  GSR upscalers, RCAS sharpening, SMAA, the post-fx chain) and frame generation are ported from it, and its driver
+  download screen shaped our driver browser. Shaders: AMD FidelityFX FSR 1
   (MIT, [`LICENSES/FidelityFX-FSR-MIT.txt`](LICENSES/FidelityFX-FSR-MIT.txt)), Qualcomm Snapdragon GSR 1
   (BSD-3-Clause, [`LICENSES/Snapdragon-GSR-BSD-3-Clause.txt`](LICENSES/Snapdragon-GSR-BSD-3-Clause.txt)) and
   SMAA (MIT, [`LICENSES/SMAA-MIT.txt`](LICENSES/SMAA-MIT.txt)).
+- [Dolphin](https://github.com/dolphin-emu/dolphin) (GPL-2.0-or-later): the touch d-pad thirds rule and
+  stick circle-to-square projection are ported from its Android input overlay; GPU turbo through libadrenotools
+  follows its Android build.
+- [Vita3K](https://github.com/Vita3K/Vita3K) (GPL-2.0-or-later): the on-screen controller layout (global and
+  per-game scopes) is adapted from its Android overlay, and our layout editor follows its overlay editor.
+- [RPCSX](https://github.com/RPCSX/rpcsx) and [RPCSX-UI-Android](https://github.com/RPCSX/rpcsx-ui-android)
+  (GPL-2.0): the touch pad overlay design, the layout editor flow and the GPU driver browser flow follow them.
+- GPU driver builds listed in the launcher's driver browser:
+  [K11MCH1/AdrenoToolsDrivers](https://github.com/K11MCH1/AdrenoToolsDrivers),
+  [whitebelyash/AdrenoToolsDrivers](https://github.com/whitebelyash/AdrenoToolsDrivers),
+  [whitebelyash/freedreno_turnip-CI](https://github.com/whitebelyash/freedreno_turnip-CI),
+  [StevenMXZ/Adreno-Tools-Drivers](https://github.com/StevenMXZ/Adreno-Tools-Drivers) and
+  [MrPurple666/purple-turnip](https://github.com/MrPurple666/purple-turnip).
+- Ideas and designs studied, no code copied: [RPCS3](https://github.com/RPCS3/rpcs3) and
+  yuzu (deferred GPU label writes), Ryujinx
+  (GPU sequence numbers), [AnyPS5](https://github.com/boykopovar/AnyPS5) (HLE library research on the roadmap) and
+  [DXVK](https://github.com/doitsujin/dxvk) (invariant positions).
 
 ## License
 
