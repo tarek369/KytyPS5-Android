@@ -18,13 +18,16 @@ enum class Source : uint8_t {
 	Kernel,      // RenderContext::InvalidateMemory (file reads, kernel copies)
 	Fill,        // BufferCache::FillMemory's CPU path
 	Copy,        // BufferCache::CopyBuffer's CPU path
-	GpuBuffer,   // a GPU write through a buffer (DMA fill/copy, shader storage write)
+	GpuBuffer,   // a GPU write through a buffer (unclassified)
+	GpuFill,     // a GPU-path DMA fill (BufferCache::FillBuffer on GPU-written memory)
+	GpuCopy,     // a GPU-path DMA copy destination
+	GpuShader,   // a shader storage-buffer write binding
 	Other,
 	Count,
 };
 
 inline constexpr std::array<const char*, static_cast<size_t>(Source::Count)> kNames {
-    "new", "fault", "kernel", "fill", "copy", "gpu-buffer", "other"};
+    "new", "fault", "kernel", "fill", "copy", "gpu-buffer", "gpu-fill", "gpu-copy", "gpu-shader", "other"};
 
 [[nodiscard]] inline const char* Name(Source source) {
 	const auto index = static_cast<size_t>(source);

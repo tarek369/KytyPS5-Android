@@ -1,5 +1,6 @@
 #include "graphics/host_gpu/renderer/cache/textureCache.h"
 #include "graphics/host_gpu/renderer/rpStats.h"
+#include "graphics/host_gpu/renderer/imgUploadStats.h"
 #include "graphics/host_gpu/renderer/pipeline/bindMemo.h"
 #include "graphics/host_gpu/renderer/pipeline/walkFan.h"
 #include "kernel/addressFold.h"
@@ -25,6 +26,7 @@
 #include "kernel/memory.h"
 #include "libs/audio.h"
 
+#include <xxhash.h>
 #include <algorithm>
 #include <fmt/format.h>
 #include <array>
@@ -38,6 +40,9 @@
 #include <tuple>
 #include <unordered_map>
 #include <utility>
+#include <vector>
+#include <atomic>
+#include <cstdlib>
 #include <vulkan/vulkan_format_traits.hpp>
 
 namespace Libs::Graphics {
@@ -1176,6 +1181,111 @@ void TextureCache::UploadImage(Image& image, Buffer& source, uint64_t source_off
 	restore_scale();
 }
 
+// KYTY_IMG_ZERO_CLEAR=1 (default off): a CPU-dirty colour image whose guest bytes are all zero
+// (a guest DMA/compute fill of transient render-target memory; UE5 re-zeroes ~250 MB of volume
+// and screen-space images per frame) is cleared on the GPU instead of being read from guest
+// memory, detiled and copied. Only the zero pattern is taken (its texel value is zero in every
+// supported colour format; DecodeColorDwordFill vets the format), so the result is exactly what
+// the upload would produce.
+static bool UniformBytes(const uint8_t* data, size_t size, uint8_t code);
+
+// KYTY_IMG_HASH_SKIP=1 (default off): see Image::last_upload_hash.
+// =1: skip only when the native image was also not written since; =2: skip whenever the guest
+// bytes are unchanged since the last upload (a CPU write that rewrote identical bytes changed
+// nothing on hardware, where memory holds whatever the GPU wrote; the native image is that data).
+static int ImgHashSkipMode() {
+	static const int mode = [] {
+		const char* value = std::getenv("KYTY_IMG_HASH_SKIP");
+		return value == nullptr ? 0 : std::atoi(value);
+	}();
+	return mode;
+}
+static bool ImgHashSkipEnabled() {
+	return ImgHashSkipMode() != 0;
+}
+
+static uint64_t info_address(const Image& image) {
+	return image.info.data.address;
+}
+
+static bool GuestHash(uint64_t address, uint64_t size, uint64_t& out) {
+	constexpr uint64_t kChunk = 1ull << 20u;
+	static thread_local std::vector<uint8_t> scratch;
+	scratch.resize(std::min(size, kChunk));
+	XXH3_state_t* state = XXH3_createState();
+	if (state == nullptr || XXH3_64bits_reset(state) == XXH_ERROR) {
+		XXH3_freeState(state);
+		return false;
+	}
+	bool ok = true;
+	for (uint64_t done = 0; done < size && ok;) {
+		const auto n = std::min<uint64_t>(size - done, scratch.size());
+		ok = LibKernel::Memory::TryReadBacking(address + done, scratch.data(), n) &&
+		     XXH3_64bits_update(state, scratch.data(), static_cast<size_t>(n)) != XXH_ERROR;
+		done += n;
+	}
+	out = ok ? XXH3_64bits_digest(state) : 0;
+	XXH3_freeState(state);
+	return ok;
+}
+
+static bool ImgZeroClearEnabled() {
+	static const bool enabled = [] {
+		const char* value = std::getenv("KYTY_IMG_ZERO_CLEAR");
+		return value != nullptr && std::strcmp(value, "1") == 0;
+	}();
+	return enabled;
+}
+
+static bool GuestBytesAreZero(uint64_t address, uint64_t size) {
+	constexpr uint64_t        kChunk = 1ull << 20u;
+	static thread_local std::vector<uint8_t> scratch;
+	scratch.resize(std::min(size, kChunk));
+	for (uint64_t done = 0; done < size;) {
+		const auto n = std::min<uint64_t>(size - done, scratch.size());
+		if (!LibKernel::Memory::TryReadBacking(address + done, scratch.data(), n) ||
+		    !UniformBytes(scratch.data(), static_cast<size_t>(n), 0)) {
+			return false;
+		}
+		done += n;
+	}
+	return true;
+}
+
+bool TextureCache::TryClearZeroImage(ImageId id) {
+	if (!ImgZeroClearEnabled()) {
+		return false;
+	}
+	auto&       image = m_slot_images[id];
+	const auto& info  = image.info;
+	if (image.IsBufferModified() || !image.IsCpuDirty() || image.depth_id || image.scaled ||
+	    image.backing.image == nullptr || info.IsDepth() || info.HasStencil() ||
+	    info.samples != 1 || image.backing.samples != 1 || info.data.size == 0 ||
+	    info.data.size > (256ull << 20u)) {
+		return false;
+	}
+	vk::ClearValue clear {};
+	if (!DecodeColorDwordFill(info.pixel_format, 0, clear.color) ||
+	    !GuestBytesAreZero(info.data.address, info.data.size)) {
+		return false;
+	}
+	static std::atomic<uint64_t> s_count {0}, s_bytes {0};
+	s_bytes.fetch_add(info.data.size, std::memory_order_relaxed);
+	if ((s_count.fetch_add(1, std::memory_order_relaxed) & 255u) == 0) {
+		LOGF("[img-zero-clear] %" PRIu64 " images, %" PRIu64 " MiB replaced uploads\n",
+		     s_count.load(), s_bytes.load() >> 20u);
+	}
+	const bool was_gpu_modified = image.IsGpuModified();
+	const auto layers = info.TransferLayers();
+	ClearImage(m_scheduler.Current(), id, image.backing.format,
+	           {vk::ImageAspectFlagBits::eColor, 0, info.resources.levels, 0, layers}, clear);
+	// Guest memory already holds the zeros: nothing newer than it lives only on the GPU.
+	if (!was_gpu_modified) {
+		image.ClearGpuModified();
+	}
+	return true;
+}
+
 void TextureCache::InitializeImage(ImageId id) {
 	auto& image = m_slot_images[id];
 	if (image.info.data.Empty()) {
@@ -1192,14 +1302,42 @@ void TextureCache::InitializeImage(ImageId id) {
 		return;
 	}
 	const bool upload = image.IsBufferModified() || image.IsCpuDirty();
+	if (upload && TryClearZeroImage(id)) {
+		return;
+	}
+	uint64_t pending_hash     = 0;
+	bool     have_pending     = false;
+	if (upload && ImgHashSkipEnabled() && !image.IsBufferModified() && image.IsCpuDirty()) {
+		have_pending = GuestHash(info_address(image), image.info.data.size, pending_hash);
+		static std::atomic<uint64_t> s_skip {0}, s_blocked {0}, s_seen {0}, s_skip_bytes {0};
+		if (have_pending && image.has_upload_hash && image.last_upload_hash == pending_hash) {
+			if (!image.written_since_upload || ImgHashSkipMode() >= 2) {
+				s_skip_bytes.fetch_add(image.info.data.size, std::memory_order_relaxed);
+				if ((s_skip.fetch_add(1, std::memory_order_relaxed) & 63u) == 0) {
+					LOGF("[img-hash-skip] skipped=%" PRIu64 " (%" PRIu64 " MiB) same-but-native-written=%" PRIu64
+					     " of %" PRIu64 " hashed\n", s_skip.load(), s_skip_bytes.load() >> 20u,
+					     s_blocked.load(), s_seen.load());
+				}
+				image.RefreshComplete();
+				return;
+			}
+			s_blocked.fetch_add(1, std::memory_order_relaxed);
+		}
+		s_seen.fetch_add(1, std::memory_order_relaxed);
+	}
 	if (upload) {
 		const auto [source, source_offset] =
 		    m_buffer_cache.ObtainBufferForImage(image.info.data.address, image.info.data.size);
 		if (source == nullptr) {
 			EXIT("TextureCache: failed to obtain image upload source\n");
 		}
+		ImgUploadStats::NoteUpload(image, image.IsCpuDirty(), image.IsBufferModified());
+		const bool buffer_modified = image.IsBufferModified();
 		UploadImage(image, *source, source_offset);
 		image.ClearBufferModified();
+		image.written_since_upload = false;
+		image.has_upload_hash      = have_pending && !buffer_modified;
+		image.last_upload_hash     = pending_hash;
 	}
 	if (image.IsCpuDirty()) {
 		image.RefreshComplete();

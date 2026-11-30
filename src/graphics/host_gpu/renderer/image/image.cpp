@@ -159,6 +159,13 @@ Image::Barriers Image::GetBarriers(vk::ImageLayout                      destinat
                                    vk::AccessFlags2                     destination_access,
                                    vk::PipelineStageFlags2              destination_stage,
                                    std::optional<ImageSubresourceRange> range) {
+	constexpr vk::AccessFlags2 kWriteAccess =
+	    vk::AccessFlagBits2::eShaderWrite | vk::AccessFlagBits2::eShaderStorageWrite |
+	    vk::AccessFlagBits2::eTransferWrite | vk::AccessFlagBits2::eColorAttachmentWrite |
+	    vk::AccessFlagBits2::eDepthStencilAttachmentWrite | vk::AccessFlagBits2::eMemoryWrite;
+	if (destination_access & kWriteAccess) {
+		written_since_upload = true;
+	}
 	if (rp_fold.NeedsFlush(t_fold_scope != 0)) {
 		FlushFoldedClear();
 	}

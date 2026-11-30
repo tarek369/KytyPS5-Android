@@ -170,7 +170,8 @@ NativeStorageBuffer(RenderContext& context, const PreparedBindings::BufferSource
 	capacity = buffer->Size();
 	const vk::DescriptorBufferInfo result {buffer->Handle(), aligned_offset, size + adjustment};
 	if (resource.written) {
-		context.GetTextureCache().InvalidateMemoryFromGPU(address, size);
+		context.GetTextureCache().InvalidateMemoryFromGPU(address, size,
+		                                                  RefreshCause::Source::GpuShader);
 	}
 	return result;
 }

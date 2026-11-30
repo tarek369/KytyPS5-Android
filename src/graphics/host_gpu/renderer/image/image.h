@@ -130,7 +130,7 @@ public:
 	}
 
 	[[nodiscard]] bool IsGpuModified() const noexcept { return m_gpu_modified; }
-	void               MarkGpuModified() noexcept { m_gpu_modified = true; }
+	void               MarkGpuModified() noexcept { m_gpu_modified = true; written_since_upload = true; }
 	void               ClearGpuModified() noexcept { m_gpu_modified = false; }
 	// KYTY_RP_STATS: a full-image colour clear not yet followed by any other use (rpStats.h).
 	bool               rp_clear_pending = false;
@@ -194,6 +194,12 @@ public:
 	// (CPU side) and what last marked them buffer-modified (GPU buffer writes). Diagnostic only.
 	RefreshCause::Source dirty_source  = RefreshCause::Source::New;
 	RefreshCause::Source buffer_source = RefreshCause::Source::Other;
+	// KYTY_IMG_HASH_SKIP: hash of the guest bytes of the last CPU upload (valid while
+	// has_upload_hash), and whether the native image was written (any write barrier, GPU-modified
+	// mark) since then. An unchanged hash with no native write means a re-upload is a no-op.
+	uint64_t last_upload_hash   = 0;
+	bool     has_upload_hash    = false;
+	bool     written_since_upload = false;
 
 private:
 	friend struct ImageTestAccess;
