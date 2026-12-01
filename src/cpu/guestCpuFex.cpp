@@ -1,6 +1,9 @@
 // FEXCore backend for Cpu::GuestCpu (ARM64 hosts). Bring-up mirrors Source/Tools/FEXInterpreter
 // minus the ELF loader, so it runs without a RootFS: guest code here is raw x86-64 bytes.
 
+#if defined(__ANDROID__)
+#include <android/log.h>
+#endif
 #include "cpu/guestCpuFex.h"
 
 #include "common/hostFaultAccess.h"
@@ -157,6 +160,14 @@ void SetupTranslatorConfig() {
 	FEXCore::Config::Set(FEXCore::Config::CONFIG_APP_FILENAME, "kyty-guest");
 	FEXCore::Config::Set(FEXCore::Config::CONFIG_APP_CONFIG_NAME, "kyty-guest");
 	FEXCore::Config::Set(FEXCore::Config::CONFIG_INTERPRETER_INSTALLED, "0");
+#if defined(__ANDROID__)
+	// Effective values after FEX_* environment overrides, so A/B runs can prove a knob took.
+	FEX_CONFIG_OPT(TSOEnabled, TSOENABLED);
+	FEX_CONFIG_OPT(CodeCaching, ENABLECODECACHINGWIP);
+	FEX_CONFIG_OPT(Multiblock, MULTIBLOCK);
+	__android_log_print(ANDROID_LOG_INFO, "KytyFex", "FEX config: TSOEnabled=%d EnableCodeCachingWIP=%d Multiblock=%d",
+	                    TSOEnabled() ? 1 : 0, CodeCaching() ? 1 : 0, Multiblock() ? 1 : 0);
+#endif
 }
 
 bool BringUpTranslator() {
