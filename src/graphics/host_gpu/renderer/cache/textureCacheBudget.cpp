@@ -20,6 +20,10 @@ namespace {
 constexpr uint64_t kAgeNormal    = 16;
 constexpr uint64_t kAgePressured = 12;
 constexpr uint64_t kAgeCritical  = 6;
+// System memory nearly gone (GraphicContext::MemoryEmergency): anything not used by the last two
+// ticks may go; re-uploading from guest memory beats being killed.
+constexpr uint64_t kAgeEmergency   = 2;
+constexpr size_t   kLimitEmergency = 256;
 // --gpu-evict-written: GPU-written images (render targets, storage images) are downloaded to guest
 // memory before they go: only under pressure, only when long unused, and within one download
 // buffer slice per tick.
@@ -49,11 +53,16 @@ void TextureCache::NoteEviction(const Image& image, bool downloaded) {
 }
 
 void TextureCache::CollectWithinBudget(uint64_t tick, uint64_t used_memory) {
-	const bool critical  = used_memory >= m_critical_gc_memory;
+	const bool emergency = m_graphics.MemoryEmergency();
+	const bool critical  = emergency || used_memory >= m_critical_gc_memory;
 	const bool pressured = critical || used_memory >= m_pressure_gc_memory;
-	const auto age       = std::min(critical ? kAgeCritical : pressured ? kAgePressured : kAgeNormal,
-	                                tick);
-	const size_t limit = critical ? 40 : pressured ? 20 : 10;
+	const auto age =
+	    std::min(emergency  ? kAgeEmergency
+	             : critical ? kAgeCritical
+	             : pressured ? kAgePressured
+	                         : kAgeNormal,
+	             tick);
+	const size_t limit = emergency ? kLimitEmergency : critical ? 40 : pressured ? 20 : 10;
 
 	const auto evictable = [&](ImageId id) -> const Image* {
 		const auto* image = m_slot_images.try_get(id);
@@ -104,7 +113,7 @@ void TextureCache::CollectWithinBudget(uint64_t tick, uint64_t used_memory) {
 		freed += image->AccountedSize();
 		NoteEviction(*image, false);
 		FreeImage(id);
-		if (used_memory - std::min(freed, used_memory) < m_trigger_gc_memory) {
+		if (!emergency && used_memory - std::min(freed, used_memory) < m_trigger_gc_memory) {
 			return;
 		}
 	}

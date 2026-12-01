@@ -13,6 +13,15 @@
 #include <cstdlib>
 #include <bit>
 #include <algorithm>
+#include <chrono>
+
+namespace {
+int64_t SteadyNowNs() {
+	return std::chrono::duration_cast<std::chrono::nanoseconds>(
+	           std::chrono::steady_clock::now().time_since_epoch())
+	    .count();
+}
+} // namespace
 
 namespace Libs::Graphics {
 
@@ -222,9 +231,40 @@ void RenderContext::RunGarbageCollector() {
 	}
 	m_texture_cache.ProcessDownloadImages();
 	m_texture_cache.RunGarbageCollector();
+	m_last_texture_gc_ns = SteadyNowNs();
 	m_buffer_cache.RunGarbageCollector();
 	m_buffer_cache.PollLoopGuardLog();
 	m_buffer_cache.PollRtHalfCheck();
+}
+
+// KYTY_GC_TIMED_MS=<n> (0 = off, default 250): the texture cache ages and collects at frame
+// boundaries only, so a loading screen that shows a frame every few seconds while the game
+// streams in a level never makes its new images old enough to evict. Astro Bot entering a level
+// from the galaxy hub grew device memory from 4.6 to 6.7 GB in ~10 s with 0-1 flips/s and was
+// killed by the low-memory killer (or lost the device). Past n ms without a collection, one more
+// texture-cache tick runs between command lists. Only long frames (< 4 fps at 250) reach it.
+// The live knob gc_ms=<n> overrides the start value.
+void RenderContext::RunTimedTextureCollector() {
+	static const int64_t start_ms = [] {
+		const char* value = std::getenv("KYTY_GC_TIMED_MS");
+		return value != nullptr && value[0] != '\0'
+		           ? static_cast<int64_t>(std::strtoull(value, nullptr, 10))
+		           : int64_t {250};
+	}();
+	const auto ms = LiveKnobs::Int("gc_ms", start_ms);
+	if (ms <= 0) {
+		return;
+	}
+	const auto now = SteadyNowNs();
+	if (m_last_texture_gc_ns == 0) {
+		m_last_texture_gc_ns = now;
+		return;
+	}
+	if (now - m_last_texture_gc_ns < ms * 1'000'000) {
+		return;
+	}
+	m_last_texture_gc_ns = now;
+	m_texture_cache.RunGarbageCollector();
 }
 
 void RenderContext::AddInterruptEq(LibKernel::EventQueue::KernelEqueue eq, int event_id) {

@@ -170,6 +170,8 @@ struct GraphicContext {
 	uint64_t               UpdateMemoryBudget();
 	[[nodiscard]] bool     MemoryBudgetEnabled() const noexcept { return memory_budget_configured != 0; }
 	[[nodiscard]] uint64_t MemoryBudget() const noexcept { return memory_budget_effective; }
+	// System MemAvailable fell below KYTY_MEM_EMERGENCY_MB (vma.cpp); refreshed with the budget.
+	[[nodiscard]] bool     MemoryEmergency() const noexcept { return memory_emergency; }
 	// Device memory held by live allocations: driver usage minus the free space inside VMA blocks
 	// (which eviction cannot return until a whole block empties).
 	[[nodiscard]] uint64_t GetLiveDeviceMemory() const;
@@ -183,6 +185,7 @@ private:
 	uint64_t memory_budget_configured = 0;
 	uint64_t memory_budget_effective  = 0;
 	int64_t  memory_budget_update_ns  = 0;
+	bool     memory_emergency         = false;
 
 	mutable std::mutex                                 m_format_properties_mutex;
 	mutable std::map<vk::Format, vk::FormatProperties> m_format_properties;
