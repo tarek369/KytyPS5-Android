@@ -100,6 +100,8 @@ private:
 	vk::DeviceAddress             m_device_address = 0;
 	vk::Buffer                    m_buffer     = nullptr;
 	VmaAllocation                 m_allocation = nullptr;
+	uint64_t                      m_accounted_bytes = 0;
+	uint8_t                       m_accounted_owner = 0;
 	uint64_t                      m_size;
 	bool                          m_coherent = false;
 	bool                          m_host_visible = false;

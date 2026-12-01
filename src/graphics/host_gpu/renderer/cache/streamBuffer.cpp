@@ -6,6 +6,7 @@
 #include "common/perfWaits.h"
 #include "common/profiler.h"
 #include "graphics/host_gpu/gpuFatal.h"
+#include "graphics/host_gpu/gpuMemAccounting.h"
 #include "graphics/host_gpu/graphicContext.h"
 #include "graphics/host_gpu/renderer/commandScheduler.h"
 
@@ -120,6 +121,17 @@ Buffer::Buffer(GraphicContext& graphics, CommandScheduler& scheduler, MemoryUsag
 	}
 
 	m_buffer = native_buffer;
+	{
+		using GpuMemAccounting::Owner;
+		const auto owner = cpu_address != 0            ? Owner::GuestBuffer
+		                   : usage == MemoryUsage::Upload   ? Owner::Upload
+		                   : usage == MemoryUsage::Download ? Owner::Download
+		                   : usage == MemoryUsage::Stream   ? Owner::Stream
+		                                                    : Owner::DeviceLocal;
+		m_accounted_owner = static_cast<uint8_t>(owner);
+		m_accounted_bytes = allocation_result.size;
+		GpuMemAccounting::Add(owner, static_cast<int64_t>(m_accounted_bytes));
+	}
 	if (with_bda) {
 		vk::BufferDeviceAddressInfo address_info {};
 		address_info.buffer = m_buffer;
@@ -148,6 +160,8 @@ Buffer::~Buffer() {
 			vmaUnmapMemory(m_graphics->allocator, m_allocation);
 		}
 		vmaDestroyBuffer(m_graphics->allocator, m_buffer, m_allocation);
+		GpuMemAccounting::Add(static_cast<GpuMemAccounting::Owner>(m_accounted_owner),
+		                      -static_cast<int64_t>(m_accounted_bytes));
 	}
 }
 

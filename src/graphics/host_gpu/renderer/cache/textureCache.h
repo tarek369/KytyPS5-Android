@@ -88,6 +88,7 @@ public:
 	void UnmapMemory(uint64_t address, uint64_t size);
 	void ProcessDownloadImages();
 	void RunGarbageCollector();
+	void ReleaseIdleScaleAlternates(uint64_t tick);
 	// Logs device memory by category (render targets, depth, storage, sampled, other) at most
 	// every 10 s. Caller holds m_lock.
 	void LogMemoryBreakdown(uint64_t used_memory);

@@ -1,4 +1,5 @@
 #include "graphics/host_gpu/renderer/cache/textureCache.h"
+#include "graphics/host_gpu/gpuMemAccounting.h"
 #include "graphics/host_gpu/renderer/rpStats.h"
 #include "graphics/host_gpu/renderer/pipeline/bindMemo.h"
 #include "graphics/host_gpu/renderer/pipeline/walkFan.h"
@@ -2257,8 +2258,10 @@ void TextureCache::LogMemoryBreakdown(uint64_t used_memory) {
 	enum Category : uint32_t { Target, Depth, Storage, VideoOut, Sampled, Count };
 	std::array<uint64_t, Count> bytes {};
 	std::array<uint32_t, Count> images {};
-	uint64_t                    guest_bytes = 0;
+	uint64_t                    guest_bytes     = 0;
+	uint64_t                    alternate_bytes = 0;
 	m_slot_images.ForEach([&](ImageId, const Image& image) {
+		alternate_bytes += image.AlternateBackingBytes();
 		if (image.backing.allocation == nullptr || m_graphics.allocator == nullptr) {
 			return;
 		}
@@ -2304,11 +2307,54 @@ void TextureCache::LogMemoryBreakdown(uint64_t used_memory) {
 	m_log_evictions     = 0;
 	m_log_evicted_bytes = 0;
 	m_log_downloads     = 0;
+	{
+		using GpuMemAccounting::Get;
+		using GpuMemAccounting::Owner;
+		const auto all_images = Get(Owner::Image);
+		const auto cache      = image_bytes + alternate_bytes;
+		LOGF("GPU memory by owner: images=%" PRIu64 " (texture cache %" PRIu64 " + render-scale alternates %" PRIu64
+		     ", presentation/other %" PRIu64 ") guest_buffers=%" PRIu64
+		     " device_local=%" PRIu64 " upload=%" PRIu64 " download=%" PRIu64 " stream=%" PRIu64 " MiB\n",
+		     all_images / MiB, image_bytes / MiB, alternate_bytes / MiB,
+		     (all_images > cache ? all_images - cache : 0) / MiB, Get(Owner::GuestBuffer) / MiB,
+		     Get(Owner::DeviceLocal) / MiB, Get(Owner::Upload) / MiB, Get(Owner::Download) / MiB,
+		     Get(Owner::Stream) / MiB);
+	}
+}
+
+// KYTY_RS_ALT_RELEASE_TICKS=<n> (default 120, 0 = off): free the inactive --render-scale backing of
+// an image that has not switched size for n GC ticks (frames) and is not bound. Checked every 30
+// ticks. Images that switch every frame keep both backings.
+void TextureCache::ReleaseIdleScaleAlternates(uint64_t tick) {
+	static const uint64_t idle_ticks = [] {
+		const char* value = std::getenv("KYTY_RS_ALT_RELEASE_TICKS");
+		return value != nullptr && value[0] != '\0' ? std::strtoull(value, nullptr, 10) : 120ull;
+	}();
+	if (idle_ticks == 0 || tick % 30 != 0) {
+		return;
+	}
+	uint64_t released = 0;
+	uint32_t count    = 0;
+	m_slot_images.ForEach([&](ImageId, Image& image) {
+		if (!image.HasAlternate() || image.binding.is_bound || image.binding.is_target ||
+		    tick < image.last_scale_swap_tick + idle_ticks) {
+			return;
+		}
+		released += image.AlternateBackingBytes();
+		count++;
+		image.ReleaseAlternate();
+	});
+	if (count != 0) {
+		LOGF("render scale: released %u idle alternate backings (%" PRIu64 " MiB)\n", count,
+		     released >> 20u);
+	}
 }
 
 void TextureCache::RunGarbageCollector() {
 	std::scoped_lock lock {m_lock};
 	const uint64_t   tick = m_gc_tick++;
+	Image::SetScaleClock(tick);
+	ReleaseIdleScaleAlternates(tick);
 	if (m_budget_mode) {
 		ApplyBudgetThresholds(m_graphics.UpdateMemoryBudget());
 		// Live allocations: free space inside VMA blocks is not something eviction can return.

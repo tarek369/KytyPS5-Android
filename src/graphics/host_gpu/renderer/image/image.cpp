@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <memory>
 #include <cstdint>
 #include <fmt/format.h>
 #include <vulkan/vulkan_format_traits.hpp>
@@ -901,6 +902,10 @@ Image::Image(GraphicContext& graphics, CommandScheduler& scheduler, const ImageI
 	scaled = want_scaled;
 }
 
+namespace {
+std::atomic<uint64_t> g_scale_clock {0};
+} // namespace
+
 static void MoveVulkanImage(VulkanImage& into, VulkanImage& from) {
 	into.format             = from.format;
 	into.image_type         = from.image_type;
@@ -914,8 +919,10 @@ static void MoveVulkanImage(VulkanImage& into, VulkanImage& from) {
 	into.state              = from.state;
 	into.subresource_states = std::move(from.subresource_states);
 	into.allocation         = from.allocation;
+	into.accounted_bytes    = from.accounted_bytes;
 	from.image              = nullptr;
 	from.allocation         = nullptr;
+	from.accounted_bytes    = 0;
 	from.subresource_states.clear();
 }
 
@@ -1003,7 +1010,8 @@ void Image::SetScaled(bool want_scaled, bool preserve) {
 		}
 	}
 	SwapBackings();
-	scaled = want_scaled;
+	scaled               = want_scaled;
+	last_scale_swap_tick = g_scale_clock.load(std::memory_order_relaxed);
 }
 
 uint64_t Image::HashGuestEdges() const {
@@ -1023,6 +1031,30 @@ uint64_t Image::HashGuestEdges() const {
 		EXIT("Image: failed to hash guest backing\n");
 	}
 	return XXH3_64bits(bytes.data(), static_cast<size_t>(head_size + tail_size));
+}
+
+void Image::SetScaleClock(uint64_t tick) noexcept {
+	g_scale_clock.store(tick, std::memory_order_relaxed);
+}
+
+void Image::ReleaseAlternate() {
+	if (m_alternate_backing.image == nullptr) {
+		return;
+	}
+	auto held = std::make_shared<VulkanImage>();
+	MoveVulkanImage(*held, m_alternate_backing);
+	auto held_views = std::make_shared<std::vector<CachedImageView>>(std::move(m_alternate_views));
+	m_alternate_views.clear();
+	m_scheduler.DeferOperation([graphics = &m_graphics, held, held_views] {
+		for (const auto& cached: *held_views) {
+			if (cached.view != nullptr) {
+				graphics->device.destroyImageView(cached.view, nullptr);
+			}
+		}
+		if (held->image != nullptr) {
+			graphics->DeleteImage(*held);
+		}
+	});
 }
 
 Image::~Image() {

@@ -163,6 +163,18 @@ public:
 		return backing.image == nullptr ? 0 : Common::AlignUp(info.data.size, 1024);
 	}
 	[[nodiscard]] uint64_t HashGuestEdges() const;
+	// --render-scale keeps both backings of a scalable image so it can switch sizes without an
+	// allocation; images that stopped switching keep paying for both (880 MiB in Astro Bot's hub).
+	// ReleaseAlternate frees the inactive one once the GPU is done with it; SetScaled makes a new
+	// one when the image switches again. last_scale_swap_tick is the texture cache GC tick.
+	void                   ReleaseAlternate();
+	static void            SetScaleClock(uint64_t tick) noexcept;
+	[[nodiscard]] bool     HasAlternate() const noexcept { return m_alternate_backing.image != nullptr; }
+	uint64_t               last_scale_swap_tick = 0;
+	// Device bytes of the inactive render-scale backing (0 when there is none).
+	[[nodiscard]] uint64_t AlternateBackingBytes() const noexcept {
+		return m_alternate_backing.accounted_bytes;
+	}
 
 	ImageInfo        info;
 	VulkanImage      backing;

@@ -215,6 +215,7 @@ struct VulkanImage {
 	VulkanImageState              state;
 	std::vector<VulkanImageState> subresource_states;
 	VmaAllocation                allocation = nullptr;
+	uint64_t                     accounted_bytes = 0; // GpuMemAccounting::Owner::Image
 };
 
 

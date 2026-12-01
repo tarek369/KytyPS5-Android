@@ -17,6 +17,7 @@
 #include "common/assert.h"
 #include "common/emulatorConfig.h"
 #include "common/logging/log.h"
+#include "graphics/host_gpu/gpuMemAccounting.h"
 #include "common/profiler.h"
 #include "graphics/host_gpu/gpuMemoryBudget.h"
 #include "graphics/host_gpu/graphicContext.h"
@@ -271,6 +272,12 @@ bool GraphicContext::CreateImage(const vk::ImageCreateInfo& image_info, VulkanIm
 		return false;
 	}
 
+	{
+		VmaAllocationInfo info {};
+		vmaGetAllocationInfo(allocator, image.allocation, &info);
+		image.accounted_bytes = info.size;
+		GpuMemAccounting::Add(GpuMemAccounting::Owner::Image, static_cast<int64_t>(info.size));
+	}
 	image.format     = image_info.format;
 	image.image_type = image_info.imageType;
 	image.extent     = image_info.extent;
@@ -290,6 +297,8 @@ void GraphicContext::DeleteImage(VulkanImage& image) {
 	EXIT_IF(allocator == nullptr || image.image == nullptr || image.allocation == nullptr);
 
 	vmaDestroyImage(allocator, image.image, image.allocation);
+	GpuMemAccounting::Add(GpuMemAccounting::Owner::Image, -static_cast<int64_t>(image.accounted_bytes));
+	image.accounted_bytes = 0;
 	image.image      = nullptr;
 	image.allocation = nullptr;
 }
