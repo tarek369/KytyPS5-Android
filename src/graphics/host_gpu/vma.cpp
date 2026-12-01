@@ -17,6 +17,8 @@
 #include "common/assert.h"
 #include "common/emulatorConfig.h"
 #include "common/logging/log.h"
+
+#include <cstdlib>
 #include "common/profiler.h"
 #include "graphics/host_gpu/gpuMemoryBudget.h"
 #include "graphics/host_gpu/graphicContext.h"
@@ -152,6 +154,23 @@ uint64_t GraphicContext::UpdateMemoryBudget() {
 		return memory_budget_effective;
 	}
 	memory_budget_update_ns = now;
+	// KYTY_MEM_EMERGENCY_MB=<n> (default 1024, 0 = off): below n MiB of system MemAvailable the
+	// texture collector also evicts images used a couple of frames ago. Astro Bot holds 5-6 GB of
+	// device memory in the galaxy hub, every image touched within the normal age window, and the
+	// low-memory killer ended level entry at MemAvailable ~0.3 GB (2026-12-01, OnePlus Pad 3).
+	static const uint64_t emergency_mib = [] {
+		const char* value = std::getenv("KYTY_MEM_EMERGENCY_MB");
+		return value != nullptr && value[0] != '\0' ? std::strtoull(value, nullptr, 10) : 1024ull;
+	}();
+	if (emergency_mib != 0) {
+		const auto available = ReadMemAvailable();
+		const bool emergency = available != 0 && available < emergency_mib * GpuBudget::MiB;
+		if (emergency != memory_emergency) {
+			LOGF("GPU memory emergency %s (MemAvailable %" PRIu64 " MiB)\n", emergency ? "on" : "off",
+			     available / GpuBudget::MiB);
+		}
+		memory_emergency = emergency;
+	}
 	// Makes VMA re-query VK_EXT_memory_budget; it otherwise refreshes only every 30 allocations.
 	vmaSetCurrentFrameIndex(allocator, static_cast<uint32_t>(now / UpdateIntervalNs));
 	const auto totals   = SumHeaps(*this);

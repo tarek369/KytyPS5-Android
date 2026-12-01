@@ -2314,7 +2314,7 @@ void TextureCache::RunGarbageCollector() {
 		// Live allocations: free space inside VMA blocks is not something eviction can return.
 		const auto used_memory = m_graphics.GetLiveDeviceMemory();
 		LogMemoryBreakdown(used_memory);
-		if (used_memory >= m_trigger_gc_memory) {
+		if (used_memory >= m_trigger_gc_memory || m_graphics.MemoryEmergency()) {
 			CollectWithinBudget(tick, used_memory);
 		}
 		return;

@@ -751,6 +751,7 @@ bool GuestGpu::Process(Submission& submission) {
 				m_flush_deferred = false;
 				m_deferred_count = 0;
 			}
+			m_renderer.RunTimedTextureCollector();
 			break;
 		}
 		case SubmissionType::Compute: {
