@@ -1586,11 +1586,29 @@ PipelineCache::GraphicsPrograms PipelineCache::GetGraphicsPrograms(
 		    mesh.threads_num[0] * mesh.threads_num[1] * mesh.threads_num[2];
 		const auto host_threads = ((logical_threads + mesh.wave_size - 1u) / mesh.wave_size) *
 		                          std::min(mesh.host_subgroup_size, mesh.wave_size);
-		if (host_threads > limits.maxMeshWorkGroupInvocations ||
-		    host_threads > limits.maxMeshWorkGroupSize[0] ||
-		    mesh.max_vertices > limits.maxMeshOutputVertices ||
-		    mesh.max_primitives > limits.maxMeshOutputPrimitives ||
-		    mesh.lds_size_dwords * sizeof(uint32_t) > limits.maxMeshSharedMemorySize) {
+		const bool exceeds = host_threads > limits.maxMeshWorkGroupInvocations ||
+		                     host_threads > limits.maxMeshWorkGroupSize[0] ||
+		                     mesh.max_vertices > limits.maxMeshOutputVertices ||
+		                     mesh.max_primitives > limits.maxMeshOutputPrimitives ||
+		                     mesh.lds_size_dwords * sizeof(uint32_t) > limits.maxMeshSharedMemorySize;
+		// auto: a driver with smaller mesh limits (Turnip A8xx from Mesa main reports fewer output
+		// vertices than gen8 v37) runs the pipeline on the compute emulation instead of failing.
+		if (exceeds && GetMeshPathPolicy() == MeshPathPolicy::Auto) {
+			static std::atomic_uint32_t s_logged = 0;
+			if (s_logged.fetch_add(1, std::memory_order_relaxed) < 8) {
+				LOGF("mesh shader exceeds host limits (threads=%u vertices=%u/%u primitives=%u/%u "
+				     "LDS=%u): emulated\n",
+				     host_threads, mesh.max_vertices, limits.maxMeshOutputVertices,
+				     mesh.max_primitives, limits.maxMeshOutputPrimitives, mesh.lds_size_dwords);
+			}
+			mesh.emulated = true;
+			if (!mesh.fast_launch) {
+				vertex_info[0].indirect = indirect;
+			}
+			mesh.merge = MeshMergeApplies(vertex_info[0]);
+			CheckMeshEmulationLimits(m_graphics, mesh);
+			mesh_emulated = true;
+		} else if (exceeds) {
 			EXIT("mesh shader exceeds host limits: threads=%u vertices=%u primitives=%u LDS=%u\n",
 			     host_threads, mesh.max_vertices, mesh.max_primitives, mesh.lds_size_dwords);
 		}
