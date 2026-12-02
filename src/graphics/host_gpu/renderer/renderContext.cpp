@@ -264,7 +264,7 @@ void RenderContext::RunTimedTextureCollector() {
 		return;
 	}
 	m_last_texture_gc_ns = now;
-	m_texture_cache.RunGarbageCollector();
+	m_texture_cache.RunGarbageCollector(/*frame_boundary=*/false);
 }
 
 void RenderContext::AddInterruptEq(LibKernel::EventQueue::KernelEqueue eq, int event_id) {

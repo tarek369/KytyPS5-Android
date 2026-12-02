@@ -87,7 +87,9 @@ public:
 
 	void UnmapMemory(uint64_t address, uint64_t size);
 	void ProcessDownloadImages();
-	void RunGarbageCollector();
+	// frame_boundary: false for the timed collector (renderContext.cpp), which ticks during long
+	// frames; images used by the last kMinFramesUnused real frames are never evicted.
+	void RunGarbageCollector(bool frame_boundary = true);
 	void ReleaseIdleScaleAlternates(uint64_t tick);
 	// Logs device memory by category (render targets, depth, storage, sampled, other) at most
 	// every 10 s. Caller holds m_lock.
@@ -220,6 +222,7 @@ private:
 	uint64_t                                          m_pressure_gc_memory = 1536ull * 1024 * 1024;
 	uint64_t         m_critical_gc_memory     = 3ull * 1024 * 1024 * 1024;
 	uint64_t         m_gc_tick                = 0;
+	uint64_t         m_gc_frame               = 0; // frame-boundary collections only
 	bool             m_budget_mode            = false;
 	bool             m_evict_written          = false;
 	// Evictions since the last "GPU memory:" line.

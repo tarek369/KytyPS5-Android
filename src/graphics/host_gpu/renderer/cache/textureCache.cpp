@@ -359,6 +359,7 @@ void TextureCache::FreeImage(ImageId id) {
 }
 
 void TextureCache::TouchImage(Image& image) {
+	image.frame_used_last = m_gc_frame;
 	if (image.registered) {
 		m_lru_cache.Touch(image.lru_id, m_gc_tick);
 	}
@@ -2465,9 +2466,12 @@ void TextureCache::ReleaseIdleScaleAlternates(uint64_t tick) {
 	}
 }
 
-void TextureCache::RunGarbageCollector() {
+void TextureCache::RunGarbageCollector(bool frame_boundary) {
 	std::scoped_lock lock {m_lock};
 	const uint64_t   tick = m_gc_tick++;
+	if (frame_boundary) {
+		m_gc_frame++;
+	}
 	Image::SetScaleClock(tick);
 	ReleaseIdleScaleAlternates(tick);
 	if (m_budget_mode) {

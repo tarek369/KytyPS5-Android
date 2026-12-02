@@ -30,6 +30,12 @@ constexpr size_t   kLimitEmergency = 256;
 constexpr uint64_t kDownloadAgePressured = 120;
 constexpr uint64_t kDownloadAgeCritical  = 60;
 constexpr uint64_t kDownloadBudget       = 32 * GpuBudget::MiB;
+// Ticks also come from the timed collector (KYTY_GC_TIMED_MS) during long frames. In Astro Bot's
+// Sky Garden a frame took 1-3 s, so a 6-tick age was shorter than one frame: the collector evicted
+// ~1.3 GB of textures every 10 s that the next frame uploaded again from swapped-out guest memory
+// (most of the record thread's ~66k major faults/s, 2026-12-02). Whatever the tick age, an image
+// used by one of the last two real frames stays.
+constexpr uint64_t kMinFramesUnused = 2;
 
 } // namespace
 
@@ -67,7 +73,8 @@ void TextureCache::CollectWithinBudget(uint64_t tick, uint64_t used_memory) {
 	const auto evictable = [&](ImageId id) -> const Image* {
 		const auto* image = m_slot_images.try_get(id);
 		if (image == nullptr || !image->registered || image->depth_id ||
-		    image->binding.is_bound || image->binding.is_target) {
+		    image->binding.is_bound || image->binding.is_target ||
+		    m_gc_frame - image->frame_used_last < kMinFramesUnused) {
 			return nullptr;
 		}
 		return image;
