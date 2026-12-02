@@ -204,6 +204,9 @@ private:
 	TileManager                                       m_tiler;
 	BufferCache&                                      m_buffer_cache;
 	ResolveCache&                                     m_resolve_cache;
+	// Guest addresses whose skipped-mip texture had to be re-created in full (other uses of the
+	// memory); they keep every level from then on so the two forms don't replace each other.
+	std::unordered_set<uint64_t>                      m_mip_skip_denied;
 	Common::SlotVector<Image>                         m_slot_images;
 	ImagePageTable                                    m_image_page_table;
 	std::unordered_map<vk::Format, ImageId>           m_null_images;

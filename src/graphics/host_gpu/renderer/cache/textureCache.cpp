@@ -1471,6 +1471,7 @@ TextureCache::ImageIds TextureCache::DropUnusableMipSkips(const ImageIds& candid
 			continue;
 		}
 		NoteRecreate("mip-skip-full", desc.info, cached.info);
+		m_mip_skip_denied.insert(cached.info.data.address);
 		FreeImage(id);
 		m_resolve_cache.Invalidate();
 	}
@@ -1561,6 +1562,7 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_format) {
 			                    desc.type == BindingType::DepthTarget;
 			const uint32_t skip =
 			    desc.type == BindingType::Texture && candidates.empty() &&
+			            !m_mip_skip_denied.contains(desc.info.data.address) &&
 			            !m_buffer_cache.HasGpuDirtyBytes(desc.info.data.address, desc.info.data.size)
 			        ? MipSkip::SkipFor(MipSkip::Enabled(),
 			                           {.width     = desc.info.extent.width,
