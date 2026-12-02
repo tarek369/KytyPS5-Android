@@ -83,6 +83,15 @@ void ReportFrame(int64_t frame_ns);
 	return primes == known ? 0 : mask;
 }
 
+// Split mode gives the front and record threads one prime core each and keeps every other thread
+// off them. With a single prime core (Snapdragon 8 Gen 1/2/3) both threads would share it while
+// spinning (KYTY_PIPE_SPIN) for each other, so split needs at least two; otherwise no placement.
+// Reported by Yorha972 (GitHub commit comment 212765153).
+inline constexpr int kSplitMinPrimeCores = 2;
+[[nodiscard]] constexpr bool SplitUsable(int prime_count) {
+	return prime_count >= kSplitMinPrimeCores;
+}
+
 } // namespace Kernel::ThreadPlacement
 
 #endif // EMULATOR_SRC_KERNEL_THREADPLACEMENT_H_

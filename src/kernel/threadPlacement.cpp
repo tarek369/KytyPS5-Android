@@ -224,7 +224,7 @@ void Apply(int mode) {
 	if (!CPU_EQUAL(&previous.fast, &cpus.fast) && (mode & kPin) != 0) {
 		LOGF("ThreadPlacement: fastest cores now %d at %ld kHz\n", cpus.fast_count, cpus.best_khz);
 	}
-	const bool  split = (mode & kSplit) != 0 && cpus.prime_count > 0;
+	const bool  split = (mode & kSplit) != 0 && SplitUsable(cpus.prime_count);
 	const bool  pin   = !split && (mode & kPin) != 0 && cpus.fast_count > 0;
 	for (const auto tid: g_critical) {
 		SetAffinity(tid, split ? cpus.prime : (pin ? cpus.fast : cpus.all));

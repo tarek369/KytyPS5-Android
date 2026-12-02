@@ -47,6 +47,12 @@ static_assert(TP::PrimeMask(kOneKnown, 3) == 0);
 static_assert(TP::PrimeMask(kElite, 0) == 0);
 static_assert(TP::PrimeMask(kElite, 65) == 0);
 static_assert(TP::kModeBits == 15);
+// Split needs one prime core per critical thread: 8 Elite (2 primes) yes, 8 Gen 2/3 (1 prime) no.
+constexpr long kGen3[8] = {2265600, 2265600, 3014400, 3014400, 3014400, 2956800, 2956800, 3302400};
+static_assert(TP::PrimeMask(kGen3, 8) == 0x80u);
+static_assert(!TP::SplitUsable(1));
+static_assert(!TP::SplitUsable(0));
+static_assert(TP::SplitUsable(2));
 // Split placement is the Android default (with KYTY_PIPE_SPIN: +15% fps at the same GPU clock step).
 static_assert(TP::kAndroidDefaultMode == (PS::kAndroid ? 8 : 0));
 

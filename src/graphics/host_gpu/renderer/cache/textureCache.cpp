@@ -2246,6 +2246,45 @@ void TextureCache::UnmapMemory(uint64_t address, uint64_t size) {
 	}
 }
 
+namespace {
+// Sizing for a skip-the-top-mip option: what dropping level 0 of large sampled textures would save.
+struct MipSkipSizing {
+	uint32_t mipped_images = 0;
+	uint64_t mipped_bytes  = 0;
+	uint64_t level0_bytes  = 0;
+	uint32_t single_images = 0;
+	uint64_t single_bytes  = 0;
+	uint32_t small_images  = 0;
+	uint64_t small_bytes   = 0;
+};
+
+void AddMipSkipSizing(const ImageInfo& info, uint64_t host_bytes, MipSkipSizing& out) {
+	constexpr uint32_t LargeEdge = 1024;
+	if (std::max(info.extent.width, info.extent.height) < LargeEdge) {
+		out.small_images++;
+		out.small_bytes += host_bytes;
+		return;
+	}
+	const uint32_t levels = std::min<uint32_t>(info.resources.levels, 16);
+	if (levels <= 1) {
+		out.single_images++;
+		out.single_bytes += host_bytes;
+		return;
+	}
+	double total = 0.0;
+	double first = 0.0;
+	for (uint32_t level = 0; level < levels; level++) {
+		const auto   e     = info.MipExtent(level);
+		const double texels = static_cast<double>(e.width) * e.height * e.depth;
+		total += texels;
+		if (level == 0) first = texels;
+	}
+	out.mipped_images++;
+	out.mipped_bytes += host_bytes;
+	out.level0_bytes += total > 0.0 ? static_cast<uint64_t>(host_bytes * (first / total)) : 0;
+}
+} // namespace
+
 void TextureCache::LogMemoryBreakdown(uint64_t used_memory) {
 	constexpr int64_t LogIntervalNs = 10'000'000'000;
 	const auto        now           = std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -2260,6 +2299,7 @@ void TextureCache::LogMemoryBreakdown(uint64_t used_memory) {
 	std::array<uint32_t, Count> images {};
 	uint64_t                    guest_bytes     = 0;
 	uint64_t                    alternate_bytes = 0;
+	MipSkipSizing               mip_skip {};
 	m_slot_images.ForEach([&](ImageId, const Image& image) {
 		alternate_bytes += image.AlternateBackingBytes();
 		if (image.backing.allocation == nullptr || m_graphics.allocator == nullptr) {
@@ -2275,6 +2315,9 @@ void TextureCache::LogMemoryBreakdown(uint64_t used_memory) {
 		bytes[category] += info.size;
 		images[category]++;
 		guest_bytes += image.AccountedSize();
+		if (category == Sampled) {
+			AddMipSkipSizing(image.info, info.size, mip_skip);
+		}
 	});
 	VmaTotalStatistics stats {};
 	if (m_graphics.allocator != nullptr) {
@@ -2304,6 +2347,11 @@ void TextureCache::LogMemoryBreakdown(uint64_t used_memory) {
 	     images[Sampled], bytes[Sampled] / MiB, guest_bytes / MiB,
 	     (allocated > image_bytes ? allocated - image_bytes : 0) / MiB, m_surface_metas.size(),
 	     m_trigger_gc_memory / MiB, m_pressure_gc_memory / MiB, m_critical_gc_memory / MiB);
+	LOGF("GPU memory sizing: sampled large mipped %u:%" PRIu64 " MiB (level 0 = %" PRIu64
+	     " MiB) large single-level %u:%" PRIu64 " MiB small %u:%" PRIu64 " MiB\n",
+	     mip_skip.mipped_images, mip_skip.mipped_bytes / MiB, mip_skip.level0_bytes / MiB,
+	     mip_skip.single_images, mip_skip.single_bytes / MiB, mip_skip.small_images,
+	     mip_skip.small_bytes / MiB);
 	m_log_evictions     = 0;
 	m_log_evicted_bytes = 0;
 	m_log_downloads     = 0;
