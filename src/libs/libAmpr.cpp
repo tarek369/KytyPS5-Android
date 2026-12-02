@@ -29,6 +29,11 @@
 #include <atomic>
 #include <cinttypes>
 #include <iterator>
+#include <cstdlib>
+#if defined(__linux__)
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
 #include <variant>
 #include <vector>
 
@@ -1182,6 +1187,35 @@ static bool AppendCommandRecord(uint64_t command_buffer, CommandBufferState::Com
 	return CommitCommandBufferRecord(command_buffer, &state, record_size);
 }
 
+// A large read replaces every whole page of its destination. On a device that swapped those pages
+// out, writing them first swaps the old contents back in only to overwrite them: entering Astro
+// Bot's Sky Garden, the APR thread caused half of ~40k major faults/s (2026-12-02, OnePlus Pad 3).
+// MADV_REMOVE frees the pages (and their swap) of the shared guest-memory file, so the copy gets
+// fresh zero pages. It applies to writable shared mappings only; on anything else (private memory,
+// pages a cache write-protected to track writes) it fails and the copy runs as before.
+// KYTY_AMPR_DISCARD=0 turns it off.
+static void DiscardPagesBeforeOverwrite(uint64_t destination, uint64_t size) {
+#if defined(__linux__)
+	static const bool enabled = [] {
+		const char* value = std::getenv("KYTY_AMPR_DISCARD");
+		return value == nullptr || value[0] != '0';
+	}();
+	constexpr uint64_t MinBytes = 256 * 1024;
+	if (!enabled || size < MinBytes) {
+		return;
+	}
+	static const auto page = static_cast<uint64_t>(sysconf(_SC_PAGESIZE));
+	const uint64_t begin = (destination + page - 1) & ~(page - 1);
+	const uint64_t end   = (destination + size) & ~(page - 1);
+	if (end > begin) {
+		madvise(reinterpret_cast<void*>(begin), static_cast<size_t>(end - begin), MADV_REMOVE);
+	}
+#else
+	(void)destination;
+	(void)size;
+#endif
+}
+
 static int ReadHostFileToGuest(const std::filesystem::path& host_path, uint64_t file_offset,
                                uint64_t destination, uint64_t size, uint64_t* bytes_read);
 
@@ -1443,6 +1477,7 @@ static int ReadHostFileToGuest(const std::filesystem::path& host_path, uint64_t 
 		return OK;
 	}
 
+	DiscardPagesBeforeOverwrite(destination, readable);
 	static thread_local std::vector<uint8_t> buffer;
 	const auto buffer_size = static_cast<size_t>(std::min<uint64_t>(APR_HOST_READ_CHUNK_SIZE, readable));
 	if (buffer.size() < buffer_size) {
