@@ -135,8 +135,11 @@ private:
 
 	// keep: an image the caller still uses after the insert; eviction leaves it alone.
 	// scaled: allocate at the render scale when the image qualifies (Image::scalable).
+	[[nodiscard]] ImageIds DropUnusableMipSkips(const ImageIds& candidates, const ImageDesc& desc,
+	                                            bool exact_format);
+	// skip_levels: top mips left out of the backing (MipSkip; sampled-only textures).
 	[[nodiscard]] ImageId InsertImage(const ImageInfo& info, ImageId keep = {},
-	                                  bool scaled = false);
+	                                  bool scaled = false, uint32_t skip_levels = 0);
 	// --render-scale: brings two images that are about to be copied between to the same
 	// backing size (both scaled when both can be, else both at guest size).
 	void MatchScale(Image& first, Image& second);

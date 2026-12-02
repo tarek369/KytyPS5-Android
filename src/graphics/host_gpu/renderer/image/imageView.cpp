@@ -1,4 +1,5 @@
 #include "graphics/host_gpu/renderer/image/imageView.h"
+#include "graphics/host_gpu/renderer/image/mipSkip.h"
 
 #include "common/assert.h"
 #include "common/logging/log.h"
@@ -342,6 +343,14 @@ vk::ImageView Image::FindView(const ImageViewInfo& view_info) {
 		normalized.aspect = vk::ImageAspectFlagBits::eStencil;
 	}
 	normalized.usage = is_storage ? vk::ImageUsageFlagBits::eStorage : vk::ImageUsageFlags {};
+	if (mip_skip != 0) {
+		// Guest levels -> backing levels; the dropped top mips sample from the next level down.
+		const auto host = MipSkip::HostRange({normalized.base_level, normalized.level_count},
+		                                     mip_skip, image.mip_levels);
+		normalized.min_lod    = MipSkip::HostMinLod(normalized.min_lod, normalized.base_level, mip_skip);
+		normalized.base_level = host.base;
+		normalized.level_count = host.count;
+	}
 	for (const auto& cached: views) {
 		if (cached.info == normalized) {
 			return cached.view;

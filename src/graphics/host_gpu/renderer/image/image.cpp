@@ -1,4 +1,5 @@
 #include "graphics/host_gpu/renderer/image/image.h"
+#include "graphics/host_gpu/renderer/image/mipSkip.h"
 #include "graphics/host_gpu/renderer/rpStats.h"
 
 #include "common/assert.h"
@@ -19,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstdlib>
 #include <memory>
 #include <cstdint>
 #include <fmt/format.h>
@@ -169,20 +171,28 @@ Image::Barriers Image::GetBarriers(vk::ImageLayout                      destinat
 		range->base_layer  = 0;
 		range->layer_count = 1;
 	}
+	// Ranges arrive in guest levels; a backing without the top mips holds them one level down.
+	const uint32_t host_levels = HostLevels();
+	if (range && mip_skip != 0) {
+		const auto host = MipSkip::HostRange({range->base_level, range->level_count}, mip_skip,
+		                                     host_levels);
+		range->base_level  = host.base;
+		range->level_count = host.count;
+	}
 
 	const bool partial =
-	    range && (range->base_level != 0 || range->level_count != info.resources.levels ||
+	    range && (range->base_level != 0 || range->level_count != host_levels ||
 	              range->base_layer != 0 || range->layer_count != info.resources.layers);
 	const bool has_subresource_states = !subresource_states.empty();
 
 	Barriers barriers;
 	if (partial || has_subresource_states) {
 		if (!has_subresource_states) {
-			subresource_states.resize(info.resources.levels * info.resources.layers, state);
+			subresource_states.resize(host_levels * info.resources.layers, state);
 		}
 
 		const uint32_t base_level  = partial ? range->base_level : 0;
-		const uint32_t level_count = partial ? range->level_count : info.resources.levels;
+		const uint32_t level_count = partial ? range->level_count : host_levels;
 		const uint32_t base_layer  = partial ? range->base_layer : 0;
 		const uint32_t layer_count = partial ? range->layer_count : info.resources.layers;
 		for (uint32_t level = base_level; level < base_level + level_count; level++) {
@@ -696,6 +706,18 @@ void Image::CopyMip(Image& source, uint32_t mip, uint32_t layer) {
 	        vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eTransferRead, {}, command);
 }
 
+bool MipSkip::Enabled() {
+	static const bool enabled = [] {
+		const char* value = std::getenv("KYTY_TEX_SKIP_MIP");
+		const bool  on    = value != nullptr && value[0] == '1';
+		if (on) {
+			LOGF("mip skip: large sampled-only textures drop their top mip (KYTY_TEX_SKIP_MIP=1)\n");
+		}
+		return on;
+	}();
+	return enabled;
+}
+
 namespace ImageOps {
 
 void Validate(const ImageInfo& info) {
@@ -809,7 +831,7 @@ bool Image::CreateBacking(vk::Extent3D extent, VulkanImage& out) {
 	create.flags         = ImageCreateFlags(m_graphics, info);
 	create.imageType     = HostImageType(info.type);
 	create.extent        = extent;
-	create.mipLevels     = info.resources.levels;
+	create.mipLevels     = info.resources.levels - mip_skip;
 	create.arrayLayers   = info.IsVolume() ? 1u : info.resources.layers;
 	create.format        = info.pixel_format;
 	create.tiling        = vk::ImageTiling::eOptimal;
@@ -863,8 +885,9 @@ bool Image::CreateBacking(vk::Extent3D extent, VulkanImage& out) {
 }
 
 Image::Image(GraphicContext& graphics, CommandScheduler& scheduler, const ImageInfo& image_info,
-             bool scaled_hint)
+             bool scaled_hint, uint32_t skip_levels)
     : info(image_info),
+      mip_skip(skip_levels < image_info.resources.levels ? skip_levels : 0),
       stencil_subresources {0, image_info.resources.levels, 0, image_info.resources.layers},
       m_graphics(graphics), m_scheduler(scheduler) {
 	KYTY_PROFILER_FUNCTION();
@@ -881,8 +904,13 @@ Image::Image(GraphicContext& graphics, CommandScheduler& scheduler, const ImageI
 	           ScaleBlitSupported(graphics, info.pixel_format, scale_filter) &&
 	           (!info.IsDepth() ||
 	            (Config::GetRenderScaleFlags() & Config::RENDER_SCALE_FLAG_NO_DEPTH) == 0);
-	const bool want_scaled = scaled_hint && scalable;
-	const auto extent = want_scaled ? RenderScale::ScaleExtent(info.extent, scale) : info.extent;
+	const bool want_scaled = scaled_hint && scalable && mip_skip == 0;
+	const auto extent      = want_scaled  ? RenderScale::ScaleExtent(info.extent, scale)
+	                         : mip_skip > 0 ? info.MipExtent(mip_skip)
+	                                        : info.extent;
+	m_accounted_guest_bytes = MipSkip::AccountedBytes(info.data.size, info.extent.width,
+	                                                  info.extent.height, info.resources.levels,
+	                                                  mip_skip);
 	if (RenderScale::Active(scale) && RenderScale::FrameSized(info.extent.width, info.extent.height)) {
 		static std::atomic_uint32_t s_logged = 0;
 		if (s_logged.fetch_add(1, std::memory_order_relaxed) < 64) {

@@ -635,6 +635,9 @@ add_executable(render_scale_tests EXCLUDE_FROM_ALL "${KYTY_TESTS_DIR}/RenderScal
 target_link_libraries(render_scale_tests Vulkan::Headers)
 target_include_directories(render_scale_tests PRIVATE ${inc_headers})
 
+add_executable(mip_skip_tests EXCLUDE_FROM_ALL "${KYTY_TESTS_DIR}/MipSkipTests.cpp")
+target_include_directories(mip_skip_tests PRIVATE ${inc_headers})
+
 add_executable(surface_lifecycle_tests EXCLUDE_FROM_ALL "${KYTY_TESTS_DIR}/SurfaceLifecycleTests.cpp")
 target_include_directories(surface_lifecycle_tests PRIVATE ${inc_headers})
 

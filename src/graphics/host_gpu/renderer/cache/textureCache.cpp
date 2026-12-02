@@ -1,4 +1,5 @@
 #include "graphics/host_gpu/renderer/cache/textureCache.h"
+#include "graphics/host_gpu/renderer/image/mipSkip.h"
 #include "graphics/host_gpu/gpuMemAccounting.h"
 #include "graphics/host_gpu/renderer/rpStats.h"
 #include "graphics/host_gpu/renderer/pipeline/bindMemo.h"
@@ -249,8 +250,9 @@ TextureCache::BindingType TextureCache::UploadBinding(const Image& image) {
 	return image.usage.storage ? BindingType::Storage : BindingType::Texture;
 }
 
-ImageId TextureCache::InsertImage(const ImageInfo& info, ImageId keep, bool scaled) {
-	auto id = m_slot_images.insert(m_graphics, m_scheduler, info, scaled);
+ImageId TextureCache::InsertImage(const ImageInfo& info, ImageId keep, bool scaled,
+                                  uint32_t skip_levels) {
+	auto id = m_slot_images.insert(m_graphics, m_scheduler, info, scaled, skip_levels);
 	for (int attempt = 0; m_slot_images[id].allocation_failed; attempt++) {
 		m_slot_images.erase(id);
 		if (attempt == 3 || !EvictForAllocation(keep)) {
@@ -262,7 +264,7 @@ ImageId TextureCache::InsertImage(const ImageInfo& info, ImageId keep, bool scal
 			m_graphics.LogMemoryBudget();
 			GpuFatal("vmaCreateImage", vk::Result::eErrorOutOfDeviceMemory);
 		}
-		id = m_slot_images.insert(m_graphics, m_scheduler, info, scaled);
+		id = m_slot_images.insert(m_graphics, m_scheduler, info, scaled, skip_levels);
 	}
 	if (!info.data.Empty()) {
 		RegisterImage(id);
@@ -667,6 +669,9 @@ bool TextureCache::CopyD16(Image& destination, Image& source) {
 }
 
 void TextureCache::CopyImage(ImageId destination_id, ImageId source_id) {
+	if (m_slot_images[destination_id].mip_skip != 0 || m_slot_images[source_id].mip_skip != 0) {
+		EXIT("TextureCache: image copy with a mip-skipped texture (FindImage should free it)\n");
+	}
 	RefreshCopySource(source_id);
 	auto& destination = m_slot_images[destination_id];
 	auto& source      = m_slot_images[source_id];
@@ -714,6 +719,9 @@ void TextureCache::CopyImage(ImageId destination_id, ImageId source_id) {
 
 void TextureCache::CopyImageMip(ImageId destination_id, ImageId source_id, uint32_t mip,
                                 uint32_t layer) {
+	if (m_slot_images[destination_id].mip_skip != 0 || m_slot_images[source_id].mip_skip != 0) {
+		EXIT("TextureCache: mip copy with a mip-skipped texture (FindImage should free it)\n");
+	}
 	RefreshCopySource(source_id);
 	if (m_slot_images[destination_id].IsBufferModified()) {
 		RefreshImage(destination_id);
@@ -1126,7 +1134,16 @@ void TextureCache::UploadImage(Image& image, Buffer& source, uint64_t source_off
 			EXIT("TextureCache: invalid video-out upload\n");
 		}
 		const auto linear = m_tiler.Detile(source.Handle(), source_offset, info);
-		const auto copies = info.BufferCopies(linear.offset);
+		auto       copies = info.BufferCopies(linear.offset);
+		if (destination.mip_skip != 0) {
+			const auto skip = destination.mip_skip;
+			std::erase_if(copies, [skip](const vk::BufferImageCopy& copy) {
+				return copy.imageSubresource.mipLevel < skip;
+			});
+			for (auto& copy: copies) {
+				copy.imageSubresource.mipLevel -= skip;
+			}
+		}
 		destination.Upload(copies, linear.buffer, linear.offset, linear.size);
 		restore_scale();
 		return;
@@ -1440,6 +1457,26 @@ ImageId TextureCache::AssociateStencil(ImageId depth_id, GuestRange stencil) {
 	return association;
 }
 
+// A texture without its top mip only serves sampled reads of the same geometry. Anything else (a
+// target, storage, another view of the memory) gets the full image back; the skipped one was never
+// written on the GPU, so guest memory still holds its contents. Caller holds m_lock.
+TextureCache::ImageIds TextureCache::DropUnusableMipSkips(const ImageIds& candidates,
+                                                          const ImageDesc& desc, bool exact_format) {
+	ImageIds kept;
+	for (const auto id: candidates) {
+		const auto& cached = m_slot_images[id];
+		if (cached.mip_skip == 0 ||
+		    (desc.type == BindingType::Texture && SameBacking(cached.info, desc.info, exact_format))) {
+			kept.push_back(id);
+			continue;
+		}
+		NoteRecreate("mip-skip-full", desc.info, cached.info);
+		FreeImage(id);
+		m_resolve_cache.Invalidate();
+	}
+	return kept;
+}
+
 ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_format) {
 	auto& command = m_scheduler.Current();
 	if (command.IsInvalid()) {
@@ -1455,8 +1492,9 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_format) {
 	ImageId result {};
 	{
 		std::scoped_lock lock {m_lock};
-		const auto       candidates =
-		    FindImagesInRegion(desc.info.data.address, desc.info.data.size, false);
+		const auto candidates = DropUnusableMipSkips(
+		    FindImagesInRegion(desc.info.data.address, desc.info.data.size, false), desc,
+		    exact_format);
 		bool block_alias = false;
 
 		for (const auto id: candidates) {
@@ -1521,7 +1559,22 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_format) {
 		if (!result) {
 			const bool target = desc.type == BindingType::RenderTarget ||
 			                    desc.type == BindingType::DepthTarget;
-			result         = InsertImage(desc.info, {}, target);
+			const uint32_t skip =
+			    desc.type == BindingType::Texture && candidates.empty() &&
+			            !m_buffer_cache.HasGpuDirtyBytes(desc.info.data.address, desc.info.data.size)
+			        ? MipSkip::SkipFor(MipSkip::Enabled(),
+			                           {.width     = desc.info.extent.width,
+			                            .height    = desc.info.extent.height,
+			                            .depth     = desc.info.extent.depth,
+			                            .levels    = desc.info.resources.levels,
+			                            .samples   = desc.info.samples,
+			                            .is_2d     = desc.info.type == Prospero::ImageType::kColor2D ||
+			                                     desc.info.type == Prospero::ImageType::kColor2DArray,
+			                            .depth_fmt = desc.info.IsDepth(),
+			                            .metadata  = desc.info.HasMetadata(),
+			                            .block     = desc.info.IsBlock()})
+			        : 0;
+			result         = InsertImage(desc.info, {}, target, skip);
 			auto& inserted = m_slot_images[result];
 			if (Common::PerfStats::Enabled()) {
 				const Image* overlapping = nullptr;
@@ -1817,21 +1870,33 @@ bool TextureCache::ClearImageFromBuffer(CommandBuffer& command, uint64_t address
 }
 
 void TextureCache::ClearImage(CommandBuffer& command, ImageId id, vk::Format format,
-                              const vk::ImageSubresourceRange& range, const vk::ClearValue& clear) {
+                              const vk::ImageSubresourceRange& guest_range,
+                              const vk::ClearValue& clear) {
 	auto& image = m_slot_images[id];
+	auto  range = guest_range;
+	if (image.mip_skip != 0) {
+		// Levels the backing dropped have nothing to clear; the rest sit one level down.
+		const uint32_t guest_end = range.baseMipLevel + range.levelCount;
+		if (guest_end <= image.mip_skip) {
+			return;
+		}
+		const uint32_t base = std::max(range.baseMipLevel, image.mip_skip);
+		range.baseMipLevel  = base - image.mip_skip;
+		range.levelCount    = guest_end - base;
+	}
 	const auto aspects = image.info.IsDepth() ? ImageViewOps::DepthAspectMask(image.backing.format)
 	                                          : vk::ImageAspectFlagBits::eColor;
-	EXIT_IF(range.baseMipLevel >= image.info.resources.levels);
+	EXIT_IF(range.baseMipLevel >= image.HostLevels());
 	const auto layers = image.info.IsVolume()
 	                        ? std::max(image.info.extent.depth >> range.baseMipLevel, 1u)
 	                        : image.backing.layers;
 	EXIT_IF(command.IsInvalid() || image.depth_id || !range.aspectMask || range.levelCount == 0 ||
-	        range.levelCount > image.info.resources.levels - range.baseMipLevel ||
+	        range.levelCount > image.HostLevels() - range.baseMipLevel ||
 	        range.layerCount == 0 || range.baseArrayLayer >= layers ||
 	        range.layerCount > layers - range.baseArrayLayer ||
 	        (range.aspectMask & aspects) != range.aspectMask);
 	const bool full_subresources = range.baseMipLevel == 0 &&
-	                               range.levelCount == image.info.resources.levels &&
+	                               range.levelCount == image.HostLevels() &&
 	                               range.baseArrayLayer == 0 && range.layerCount == layers;
 	const bool full_image = range.aspectMask == aspects && full_subresources;
 	TrackImage(id);

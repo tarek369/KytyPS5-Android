@@ -51,8 +51,9 @@ class Image final {
 public:
 	// scaled_hint: allocate the backing at the render scale when the image qualifies (an image
 	// first seen as a color or depth target). See renderScale.h.
+	// skip_levels: guest mips left out of the backing (MipSkip, 0 or 1; see mipSkip.h).
 	Image(GraphicContext& graphics, CommandScheduler& scheduler, const ImageInfo& info,
-	      bool scaled_hint = false);
+	      bool scaled_hint = false, uint32_t skip_levels = 0);
 	~Image();
 	KYTY_CLASS_NO_COPY(Image);
 
@@ -160,8 +161,10 @@ public:
 	}
 	[[nodiscard]] bool IsTracked() const noexcept { return track_addr != 0 && track_addr_end != 0; }
 	[[nodiscard]] uint64_t AccountedSize() const noexcept {
-		return backing.image == nullptr ? 0 : Common::AlignUp(info.data.size, 1024);
+		return backing.image == nullptr ? 0 : Common::AlignUp(m_accounted_guest_bytes, 1024);
 	}
+	// Levels of the backing: the guest levels minus the skipped top mips.
+	[[nodiscard]] uint32_t HostLevels() const noexcept { return info.resources.levels - mip_skip; }
 	[[nodiscard]] uint64_t HashGuestEdges() const;
 	// --render-scale keeps both backings of a scalable image so it can switch sizes without an
 	// allocation; images that stopped switching keep paying for both (880 MiB in Astro Bot's hub).
@@ -178,6 +181,7 @@ public:
 
 	ImageInfo        info;
 	VulkanImage      backing;
+	uint32_t         mip_skip      = 0; // guest top mips left out of the backing (mipSkip.h)
 	bool             scalable      = false;
 	bool             scaled        = false;
 	bool             scale_blocked = false;
@@ -225,6 +229,7 @@ private:
 	CommandScheduler& m_scheduler;
 	// --render-scale: the backing of the other size (and its views) while `backing` is active.
 	VulkanImage                  m_alternate_backing;
+	uint64_t                     m_accounted_guest_bytes = 0; // guest bytes the backing holds
 	std::vector<CachedImageView> m_alternate_views;
 	uint64_t          m_maybe_cpu_hash  = 0;
 	bool              m_cpu_dirty       = false;
